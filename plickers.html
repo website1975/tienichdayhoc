@@ -1,0 +1,1049 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Plickers Lớp Học — Quét thẻ trắc nghiệm trực tiếp</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<link rel="stylesheet" href="assets/styles.css">
+<style>
+  body { background: var(--bg); padding-bottom: 48px; }
+  .pk-wrap { max-width: 1080px; margin: 0 auto; padding: 14px; display: flex; flex-direction: column; gap: 14px; }
+  .pk-tabs { display: flex; gap: 6px; background: var(--bg-elev); padding: 6px; border-radius: 12px; border: 1px solid var(--border); flex-wrap: wrap; }
+  .pk-tab { flex: 1; min-width: 110px; border: none; background: transparent; color: var(--ink-muted); font-weight: 600; padding: 9px 12px; border-radius: 8px; cursor: pointer; font-size: 13.5px; }
+  .pk-tab.active { background: var(--primary); color: #fff; }
+  .pk-card { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 16px; padding: 16px; box-shadow: var(--shadow-sm); }
+  .pk-card h2 { margin: 0 0 10px; font-size: 15.5px; display: flex; align-items: center; gap: 8px; }
+  .pk-grid-2 { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 14px; }
+  @media (max-width: 820px) { .pk-grid-2 { grid-template-columns: 1fr; } }
+
+  /* Live AR scanner stage */
+  .pk-cam-wrap { position: relative; border-radius: 14px; overflow: hidden; background: #000; }
+  .pk-cam-stage { position: relative; width: 100%; min-height: 220px; background: #000; display: flex; align-items: center; justify-content: center; }
+  .pk-cam-stage video { width: 100%; max-height: 62vh; display: block; object-fit: contain; position: relative; z-index: 1; }
+  .pk-cam-stage canvas.pk-ov { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; transform: translateZ(0); }
+  .pk-pill { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: rgba(15,23,42,.82); color: #fff; padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; z-index: 3; border: 1px solid rgba(255,255,255,.2); pointer-events: none; }
+  .pk-pill.ok { background: rgba(21,122,80,.92); border-color: #6ee7b7; }
+  .pk-cam-ctrl { display: flex; gap: 8px; padding: 10px; background: #0f172a; align-items: center; flex-wrap: wrap; }
+
+  /* Live question banner */
+  .pk-qbox { background: var(--bg-inset); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
+  .pk-qtitle { font-size: 15px; font-weight: 600; line-height: 1.5; margin-bottom: 6px; }
+  .pk-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; font-size: 13.5px; }
+  @media (max-width: 560px) { .pk-opts { grid-template-columns: 1fr; } }
+  .pk-opt { padding: 6px 9px; border-radius: 8px; background: var(--bg-elev); border: 1px solid var(--border); }
+  .pk-opt.correct { border-color: #157a50; background: color-mix(in srgb, #157a50 12%, var(--bg-elev)); font-weight: 700; }
+
+  /* A/B/C/D Distribution Bars */
+  .pk-bars { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+  .pk-bar-row { display: grid; grid-template-columns: 34px 1fr 48px; gap: 8px; align-items: center; }
+  .pk-bar-lbl { font-family: var(--font-mono); font-weight: 700; font-size: 15px; text-align: center; padding: 4px 0; border-radius: 7px; background: var(--bg-inset); border: 1px solid var(--border); }
+  .pk-bar-lbl.ans { background: #157a50; color: #fff; border-color: #157a50; }
+  .pk-bar-track { height: 22px; border-radius: 999px; background: var(--bg-inset); overflow: hidden; border: 1px solid var(--border); }
+  .pk-bar-fill { height: 100%; border-radius: 999px; transition: width .2s ease; }
+  .pk-bar-A { background: #2563eb; }
+  .pk-bar-B { background: #d97706; }
+  .pk-bar-C { background: #7c3aed; }
+  .pk-bar-D { background: #dc2626; }
+  .pk-bar-cnt { font-family: var(--font-mono); font-weight: 700; font-size: 13.5px; text-align: right; }
+
+  /* Student chips */
+  .pk-chips { display: flex; flex-wrap: wrap; gap: 5px; max-height: 185px; overflow-y: auto; margin-top: 10px; }
+  .pk-chip { font-size: 11.5px; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg-inset); color: var(--ink-muted); }
+  .pk-chip.done { background: color-mix(in srgb, #157a50 14%, var(--bg-elev)); border-color: #157a50; color: #115e3d; font-weight: 600; }
+  .pk-chip.wrong { background: color-mix(in srgb, #dc2626 12%, var(--bg-elev)); border-color: #dc2626; color: #991b1b; font-weight: 600; }
+
+  /* Results table */
+  .pk-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; }
+  .pk-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .pk-table th, .pk-table td { padding: 7px 9px; border-bottom: 1px solid var(--border); text-align: center; white-space: nowrap; }
+  .pk-table th { background: var(--bg-inset); font-weight: 700; }
+  .pk-table td.left { text-align: left; }
+  .pk-preview-card { width: 220px; max-width: 100%; border: 1px solid var(--border); border-radius: 12px; padding: 8px; background: #fff; margin: 10px auto; }
+  .pk-key-picks { display: inline-flex; gap: 5px; }
+  .pk-key-btn { width: 34px; height: 32px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg-elev); font-weight: 700; cursor: pointer; }
+  .pk-key-btn.active { background: #157a50; color: #fff; border-color: #157a50; }
+
+  /* Dual-screen sync bar & QR card */
+  .pk-sync-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+  .pk-sync-status { font-size: 12.5px; font-weight: 600; color: var(--ink-muted); display: inline-flex; align-items: center; gap: 6px; }
+  .pk-sync-dot { width: 9px; height: 9px; border-radius: 50%; background: #94a3b8; display: inline-block; }
+  .pk-sync-dot.on { background: #16a34a; box-shadow: 0 0 0 3px rgba(22,163,74,.2); }
+  .pk-sync-dot.wait { background: #d97706; }
+  .pk-qr-panel { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-top: 10px; padding: 12px; border-radius: 12px; background: var(--bg-inset); border: 1px solid var(--border); }
+  .pk-qr-img { width: 132px; height: 132px; border-radius: 10px; border: 1px solid var(--border); background: #fff; padding: 4px; }
+  .pk-room-code { font-family: var(--font-mono); font-size: 30px; font-weight: 700; letter-spacing: 3px; color: var(--primary); }
+
+  /* Projector / TV Big-Screen Mode */
+  body.pk-projector .topbar, body.pk-projector .pk-tabs, body.pk-projector #pkSetupCard, body.pk-projector #pkCamColumn, body.pk-projector #pkChipsBlock { display: none !important; }
+  body.pk-projector .pk-wrap { max-width: 1280px; padding: 20px 24px; }
+  body.pk-projector #pkProjExitBar { display: flex !important; }
+  body.pk-projector .pk-grid-2 { grid-template-columns: 1.45fr 0.75fr; }
+  body.pk-projector #pkProjQuestionHost .pk-qtitle { font-size: 26px; line-height: 1.45; margin-bottom: 16px; }
+  body.pk-projector #pkProjQuestionHost .pk-opt { font-size: 21px; padding: 14px 16px; border-radius: 12px; }
+  body.pk-projector .pk-bar-track { height: 34px; }
+  body.pk-projector .pk-bar-lbl { font-size: 20px; padding: 7px 0; }
+  body.pk-projector .pk-bar-cnt { font-size: 18px; }
+  #pkProjExitBar { display: none; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--bg-elev); border: 1px solid var(--border); border-radius: 14px; padding: 10px 16px; }
+</style>
+</head>
+<body>
+
+<header class="topbar" style="padding:10px 16px">
+  <div class="brand">
+    <div class="brand-mark" style="width:34px;height:34px;font-size:15px">P</div>
+    <div class="brand-text">
+      <span class="brand-title" style="font-size:15px">Plickers Lớp Học</span>
+      <span class="brand-sub">Quét thẻ trắc nghiệm trực tiếp • Không cần server</span>
+    </div>
+  </div>
+  <div class="topbar-actions" style="display:flex;gap:6px;flex-wrap:wrap">
+    <a href="cham-nhanh.html" class="btn btn-xs btn-amber">📷 Chấm OMR</a>
+    <a href="admin.html" class="btn btn-xs">⚙ Admin</a>
+    <button id="themeBtn" class="btn btn-xs">🌓</button>
+  </div>
+</header>
+
+<main class="pk-wrap">
+  <nav class="pk-tabs">
+    <button class="pk-tab active" data-tab="scan">📷 Quét lớp học</button>
+    <button class="pk-tab" data-tab="print">🖨 In bộ thẻ (60 thẻ)</button>
+    <button class="pk-tab" data-tab="results">📊 Kết quả & Excel</button>
+  </nav>
+
+  <!-- ==================== TAB 1: LIVE CLASSROOM SCANNER ==================== -->
+  <section id="tabScan">
+    <div id="pkProjExitBar">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <strong id="projQLabel" style="font-size:18px;color:var(--primary)">Câu 1</strong>
+        <span id="projSyncTag" class="badge badge-primary">Phòng —</span>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button id="projPrevBtn" class="btn btn-sm">◀ Trước</button>
+        <button id="projRevealBtn" class="btn btn-sm btn-amber">👁 Hiện đáp án</button>
+        <button id="projSaveNextBtn" class="btn btn-sm btn-success">✓ Chốt & Câu tiếp ▶</button>
+        <button id="projExitBtn" class="btn btn-sm">✕ Thoát chiếu</button>
+      </div>
+    </div>
+
+    <div id="pkSetupCard" class="pk-card" style="margin-bottom:14px">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <button id="loadRosterBtn" class="btn btn-sm">👥 Nạp DS học sinh (.xlsx)</button>
+          <input id="loadRosterInput" type="file" accept=".xlsx,.xls,.csv" class="hidden">
+          <button id="loadExamBtn" class="btn btn-sm btn-amber">📂 Nạp đề câu hỏi (.json)</button>
+          <input id="loadExamInput" type="file" accept=".json,application/json" class="hidden">
+        </div>
+        <div id="rosterStatus" style="font-size:12.5px;color:var(--ink-muted)">Chưa nạp DS lớp (vẫn quét được theo số thẻ #1–#60)</div>
+      </div>
+
+      <!-- Dual-Screen Sync Bar (Laptop TV <-> Phone Camera) -->
+      <div class="pk-sync-bar">
+        <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">
+          <button id="hostSyncBtn" class="btn btn-sm btn-primary">📺 Chiếu Laptop (tạo mã đồng bộ)</button>
+          <button id="projToggleBtn" class="btn btn-sm hidden">🖥 Mở toàn màn chiếu</button>
+          <button id="joinSyncBtn" class="btn btn-sm">📱 Kết nối điện thoại quét</button>
+          <input id="joinCodeInput" class="input textarea-mono hidden" placeholder="Mã 4 số" maxlength="6" style="width:94px;padding:5px 8px;text-align:center">
+          <button id="joinGoBtn" class="btn btn-sm btn-success hidden">Kết nối</button>
+          <button id="disconnectSyncBtn" class="btn btn-xs btn-danger hidden">Ngắt kết nối</button>
+        </div>
+        <div class="pk-sync-status">
+          <span id="syncDot" class="pk-sync-dot"></span>
+          <span id="syncText">Chế độ độc lập (1 máy)</span>
+        </div>
+      </div>
+
+      <!-- Host QR Code Panel -->
+      <div id="hostQrPanel" class="pk-qr-panel hidden">
+        <img id="hostQrImg" class="pk-qr-img" alt="QR kết nối điện thoại">
+        <div style="flex:1;min-width:200px">
+          <div style="font-size:12.5px;color:var(--ink-muted)">Quét mã QR bằng Camera điện thoại hoặc nhập mã phòng:</div>
+          <div class="pk-room-code" id="hostCodeDisplay">----</div>
+          <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:6px">
+            <button id="copyRoomLinkBtn" class="btn btn-xs">📋 Copy link kết nối</button>
+            <button id="hideQrBtn" class="btn btn-xs">Thu gọn QR</button>
+          </div>
+          <div style="font-size:11.5px;color:var(--ink-subtle);margin-top:5px">Cần mở trang qua link <strong>GitHub Pages (HTTPS)</strong> để điện thoại quét trực tiếp được.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="pk-grid-2">
+      <!-- Left: Camera Scanner + Question -->
+      <div class="pk-card" id="pkLeftCard">
+        <div id="pkCamColumn">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+            <h2 style="margin:0">Quét thẻ trực tiếp</h2>
+            <div style="display:flex;gap:6px">
+              <button id="startCamBtn" class="btn btn-sm btn-primary">🎥 Bật camera quét</button>
+              <button id="snapPhotoBtn" class="btn btn-sm" title="Dùng khi mở qua HTTP LAN không bật được live camera">📷 Chụp ảnh</button>
+              <input id="snapPhotoInput" type="file" accept="image/*" capture="environment" class="hidden">
+            </div>
+          </div>
+
+          <div id="camWrap" class="pk-cam-wrap hidden">
+            <div class="pk-cam-stage" id="camStage">
+              <video id="camVideo" autoplay playsinline muted></video>
+              <canvas id="camOverlay" class="pk-ov"></canvas>
+              <div id="camPill" class="pk-pill">Đưa thẻ Plickers vào khung hình...</div>
+            </div>
+            <div class="pk-cam-ctrl">
+              <span id="liveCountTag" style="color:#fff;font-size:12.5px;font-weight:600;flex:1">Đã quét: 0 thẻ</span>
+              <button id="stopCamBtn" class="btn btn-xs">Đóng camera</button>
+            </div>
+          </div>
+
+          <div id="scanHint" style="font-size:12.5px;color:var(--ink-muted);margin-top:8px">
+            💡 Học sinh xoay chữ muốn chọn (<strong>A / B / C / D</strong>) lên <strong>CẠNH TRÊN</strong> của thẻ và giữ thẳng về phía camera. Quét lia ngang cả lớp — máy tự bắt nhiều thẻ cùng lúc!
+          </div>
+        </div>
+
+        <!-- Question Display & Controls (also enlarged in Projector Mode!) -->
+        <div id="pkProjQuestionHost" class="pk-qbox" style="margin-top:12px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+            <div style="display:flex;align-items:center;gap:6px">
+              <button id="prevQBtn" class="btn btn-xs">◀</button>
+              <strong id="qHeader" style="font-size:14px">Câu hỏi nhanh #1</strong>
+              <button id="nextQBtn" class="btn btn-xs">▶</button>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <span style="font-size:12px;color:var(--ink-muted)">Đáp án đúng:</span>
+              <div class="pk-key-picks" id="keyPicks">
+                <button class="pk-key-btn" data-ans="A">A</button>
+                <button class="pk-key-btn" data-ans="B">B</button>
+                <button class="pk-key-btn" data-ans="C">C</button>
+                <button class="pk-key-btn" data-ans="D">D</button>
+              </div>
+              <button id="revealBtn" class="btn btn-xs">👁 Hiện đáp án</button>
+            </div>
+          </div>
+          <div id="qText" class="pk-qtitle" style="color:var(--ink-muted)">Chế độ hỏi nhanh (không cần nạp đề) — hoặc bấm <strong>Nạp đề câu hỏi (.json)</strong> ở trên để chiếu câu hỏi.</div>
+          <div id="qOpts" class="pk-opts hidden"></div>
+        </div>
+      </div>
+
+      <!-- Right: Live Poll Results -->
+      <div class="pk-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          <h2 style="margin:0">Thống kê tức thì</h2>
+          <span id="scannedBadge" class="badge badge-primary">0 thẻ</span>
+        </div>
+
+        <div class="pk-bars">
+          <div class="pk-bar-row"><div class="pk-bar-lbl" id="lblA">A</div><div class="pk-bar-track"><div class="pk-bar-fill pk-bar-A" id="fillA" style="width:0%"></div></div><div class="pk-bar-cnt" id="cntA">0</div></div>
+          <div class="pk-bar-row"><div class="pk-bar-lbl" id="lblB">B</div><div class="pk-bar-track"><div class="pk-bar-fill pk-bar-B" id="fillB" style="width:0%"></div></div><div class="pk-bar-cnt" id="cntB">0</div></div>
+          <div class="pk-bar-row"><div class="pk-bar-lbl" id="lblC">C</div><div class="pk-bar-track"><div class="pk-bar-fill pk-bar-C" id="fillC" style="width:0%"></div></div><div class="pk-bar-cnt" id="cntC">0</div></div>
+          <div class="pk-bar-row"><div class="pk-bar-lbl" id="lblD">D</div><div class="pk-bar-track"><div class="pk-bar-fill pk-bar-D" id="fillD" style="width:0%"></div></div><div class="pk-bar-cnt" id="cntD">0</div></div>
+        </div>
+
+        <div id="correctPct" style="margin-top:8px;font-size:13px;color:var(--ink-muted)"></div>
+
+        <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:10px">
+          <button id="saveNextBtn" class="btn btn-sm btn-success" style="flex:1">✓ Chốt câu & Sang câu tiếp</button>
+          <button id="clearQBtn" class="btn btn-xs btn-danger">↺ Quét lại</button>
+        </div>
+
+        <div id="pkChipsBlock">
+          <div style="font-size:12px;font-weight:600;margin-top:12px;color:var(--ink-muted)">Danh sách thẻ đã quét:</div>
+          <div id="studentChips" class="pk-chips">
+            <span style="font-size:12px;color:var(--ink-subtle)">Chưa quét được thẻ nào ở câu này.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 2: PRINTABLE CARDS ==================== -->
+  <section id="tabPrint" class="pk-card hidden">
+    <h2>🖨 In bộ thẻ Plickers cho học sinh (A4)</h2>
+    <p style="margin:0 0 12px;font-size:13px;color:var(--ink-muted)">Mỗi thẻ có mã 6×6 độc nhất (<strong>tối đa 60 học sinh</strong>, khoảng cách Hamming ≥ 4 tự sửa sai 1 bit khi bóng lóa). Nên in trên <strong>giấy thường mờ</strong> (không ép plastic bóng lóa đèn lớp học).</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:12px">
+      <div class="field">
+        <label>Từ thẻ số</label>
+        <input id="printFrom" type="number" min="1" max="60" value="1" class="input">
+      </div>
+      <div class="field">
+        <label>Đến thẻ số</label>
+        <input id="printTo" type="number" min="1" max="60" value="40" class="input">
+      </div>
+      <div class="field">
+        <label>Cỡ in trên giấy A4</label>
+        <select id="printPerPage" class="select">
+          <option value="2">2 thẻ / trang A4 (Khổ lớn — quét xa 6–8m)</option>
+          <option value="4">4 thẻ / trang A4 (Gọn — tiết kiệm giấy)</option>
+        </select>
+      </div>
+    </div>
+    <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;margin-bottom:12px;cursor:pointer">
+      <input type="checkbox" id="printNamesChk" checked> In kèm họ tên học sinh ở góc thẻ (nếu đã nạp DS Excel)
+    </label>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+      <button id="openPrintBtn" class="btn btn-primary">🖨 Mở trang in bộ thẻ A4</button>
+      <button id="printRosterBtn" class="btn btn-sm">👥 Nạp DS học sinh (.xlsx)</button>
+    </div>
+    <div style="text-align:center;margin-top:14px">
+      <div style="font-size:12px;color:var(--ink-muted)">Xem trước Thẻ #1 (Cạnh <strong>A</strong> đang ở trên cùng = chọn đáp án A):</div>
+      <div id="previewCard1" class="pk-preview-card"></div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 3: SESSION RESULTS & EXCEL ==================== -->
+  <section id="tabResults" class="pk-card hidden">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+      <h2 style="margin:0">📊 Bảng tổng hợp kết quả phiên Plickers</h2>
+      <div style="display:flex;gap:7px;flex-wrap:wrap">
+        <button id="exportExcelBtn" class="btn btn-sm btn-success" disabled>⬇ Xuất Excel (3 sheet)</button>
+        <button id="clearSessionBtn" class="btn btn-xs btn-danger">🗑 Xóa phiên</button>
+      </div>
+    </div>
+    <div id="resultsOverview" style="margin-bottom:12px"></div>
+    <h3 style="margin:10px 0 6px;font-size:14px">1. Điểm từng học sinh (Đúng / Sai / Tỉ lệ m/(m+n))</h3>
+    <div id="resultsWrap" class="pk-table-wrap">
+      <div style="padding:24px;text-align:center;color:var(--ink-muted);font-size:13px">Chưa có câu nào được chốt. Hãy quét thẻ ở tab <strong>Quét lớp học</strong> rồi bấm <strong>Chốt câu & Sang câu tiếp</strong>.</div>
+    </div>
+    <h3 style="margin:14px 0 6px;font-size:14px">2. Thống kê từng câu (tỉ lệ % A / B / C / D)</h3>
+    <div id="qStatsWrap" class="pk-table-wrap"></div>
+  </section>
+</main>
+
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="assets/library-store.js?v=19"></script>
+<script src="assets/plickers-engine.js?v=2"></script>
+<script src="assets/plickers-sync.js?v=1"></script>
+<script>
+(function () {
+  'use strict';
+  const LETTERS = ['A', 'B', 'C', 'D'];
+  const SESSION_KEY = 'gdpt2018_plickers_session_v1';
+  let roster = {};
+  let examQuestions = []; // optional loaded MCQ list
+  let sessionTitle = 'Phien_Plickers';
+  let qIndex = 0;
+  let revealAnswer = false;
+  let currentResponses = {}; // cardId -> 'A'|'B'|'C'|'D'
+  let currentCorrect = '';
+  let sessionLog = []; // [{ text, correctAnswer, responses: {...} }]
+
+  function saveSessionLocal() {
+    try {
+      localStorage.setItem(SESSION_KEY, JSON.stringify({
+        sessionTitle, roster, examQuestions, qIndex, currentCorrect, currentResponses, sessionLog
+      }));
+    } catch {}
+  }
+
+  function restoreSessionLocal() {
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      if (!raw) return false;
+      const s = JSON.parse(raw);
+      if (s.sessionTitle) sessionTitle = s.sessionTitle;
+      if (s.roster && typeof s.roster === 'object') roster = s.roster;
+      if (Array.isArray(s.examQuestions)) examQuestions = s.examQuestions;
+      if (Number.isInteger(s.qIndex)) qIndex = s.qIndex;
+      if (typeof s.currentCorrect === 'string') currentCorrect = s.currentCorrect;
+      if (s.currentResponses && typeof s.currentResponses === 'object') currentResponses = s.currentResponses;
+      if (Array.isArray(s.sessionLog)) sessionLog = s.sessionLog;
+      const rCnt = Object.keys(roster).length;
+      if (rCnt) document.getElementById('rosterStatus').textContent = `✓ Đã khôi phục ${rCnt} HS từ phiên trước.`;
+      return sessionLog.length > 0 || rCnt > 0 || examQuestions.length > 0;
+    } catch { return false; }
+  }
+  let camStream = null;
+  let liveLoopId = null;
+  let lastScanAt = 0;
+  let audioCtx = null;
+  let syncHandle = null;
+  let syncRole = 'standalone'; // 'standalone' | 'host' | 'remote'
+  let remoteQLabel = 'Câu hỏi nhanh #1';
+  const workCanvas = document.createElement('canvas');
+  const workCtx = workCanvas.getContext('2d', { willReadFrequently: true });
+
+  ExamStore.applyTheme();
+  document.getElementById('themeBtn').addEventListener('click', () => ExamStore.toggleTheme());
+
+  // Card #1 preview
+  document.getElementById('previewCard1').innerHTML = PlickersEngine.renderCardSvg(1, 'Nguyễn Văn An', 300);
+
+  // Tabs
+  document.querySelectorAll('.pk-tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.pk-tab').forEach(b => b.classList.toggle('active', b === btn));
+      const t = btn.dataset.tab;
+      document.getElementById('tabScan').classList.toggle('hidden', t !== 'scan');
+      document.getElementById('tabPrint').classList.toggle('hidden', t !== 'print');
+      document.getElementById('tabResults').classList.toggle('hidden', t !== 'results');
+      if (t === 'results') renderResultsTable();
+    });
+  });
+
+  function unlockAudio() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    } catch {}
+  }
+  function beep(freq = 980) {
+    try {
+      if (!audioCtx) return;
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = 'sine'; o.frequency.value = freq;
+      g.gain.setValueAtTime(0.11, audioCtx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.08);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(); o.stop(audioCtx.currentTime + 0.09);
+    } catch {}
+  }
+
+  // Load Roster (.xlsx)
+  const triggerRoster = () => document.getElementById('loadRosterInput').click();
+  document.getElementById('loadRosterBtn').addEventListener('click', triggerRoster);
+  document.getElementById('printRosterBtn').addEventListener('click', triggerRoster);
+  document.getElementById('loadRosterInput').addEventListener('change', async (e) => {
+    const f = e.target.files?.[0]; e.target.value = '';
+    if (!f) return;
+    try {
+      const r = await PlickersEngine.parseRosterFile(f);
+      roster = r.roster;
+      document.getElementById('rosterStatus').textContent = `✓ Đã nạp ${r.count} học sinh từ "${f.name}".`;
+      document.getElementById('printTo').value = Math.min(60, Math.max(1, r.count));
+      renderPoll();
+      broadcastHostState();
+      ExamStore.toast(`✓ Đã nạp ${r.count} học sinh!`, 'success');
+    } catch (err) {
+      ExamStore.toast(err.message, 'danger');
+    }
+  });
+
+  // Load Exam JSON (optional MCQ questions)
+  document.getElementById('loadExamBtn').addEventListener('click', () => document.getElementById('loadExamInput').click());
+  document.getElementById('loadExamInput').addEventListener('change', async (e) => {
+    const f = e.target.files?.[0]; e.target.value = '';
+    if (!f) return;
+    try {
+      const data = JSON.parse(await f.text());
+      const qs = (data.questions || []).filter(q => q.type === 'mcq');
+      if (!qs.length) throw new Error('Không tìm thấy câu hỏi trắc nghiệm (mcq) trong file JSON này.');
+      examQuestions = qs.map(q => {
+        const opts = q.options || ['', '', '', ''];
+        const corrStr = String(q.correctAnswer || '').trim().toLowerCase();
+        let letter = '';
+        const idx = opts.findIndex(o => String(o || '').trim().toLowerCase() === corrStr);
+        if (idx >= 0) letter = LETTERS[idx];
+        else if (/^[a-d]$/.test(corrStr)) letter = corrStr.toUpperCase();
+        return { text: q.text || '', options: opts, correctAnswer: letter };
+      });
+      sessionTitle = data.title || data.quizTitle || f.name.replace(/\.json$/i, '');
+      qIndex = 0;
+      loadQuestionAt(0);
+      broadcastHostState();
+      ExamStore.toast(`✓ Đã nạp ${examQuestions.length} câu hỏi từ "${f.name}"!`, 'success');
+    } catch (err) {
+      ExamStore.toast('Lỗi nạp đề: ' + err.message, 'danger', 4000);
+    }
+  });
+
+  function renderMath(el) {
+    if (window.renderMathInElement) {
+      try {
+        window.renderMathInElement(el, {
+          delimiters: [{ left: '$$', right: '$$', display: true }, { left: '$', right: '$', display: false }],
+          throwOnError: false, strict: 'ignore'
+        });
+      } catch {}
+    }
+  }
+
+  function loadQuestionAt(idx, fromRemote = false) {
+    qIndex = Math.max(0, idx);
+    revealAnswer = false;
+    document.getElementById('revealBtn').textContent = '👁 Hiện đáp án';
+    document.getElementById('projRevealBtn').textContent = '👁 Hiện đáp án';
+    const hdr = document.getElementById('qHeader');
+    const txt = document.getElementById('qText');
+    const optsEl = document.getElementById('qOpts');
+
+    if (examQuestions.length && examQuestions[qIndex]) {
+      const q = examQuestions[qIndex];
+      const lbl = `Câu ${qIndex + 1} / ${examQuestions.length}`;
+      hdr.textContent = lbl;
+      document.getElementById('projQLabel').textContent = lbl;
+      txt.textContent = q.text;
+      txt.style.color = 'var(--ink)';
+      optsEl.classList.remove('hidden');
+      optsEl.innerHTML = q.options.map((o, oi) => `<div class="pk-opt" data-opt="${LETTERS[oi]}"><strong>${LETTERS[oi]}.</strong> ${ExamStore.escapeHtml(o)}</div>`).join('');
+      currentCorrect = q.correctAnswer || '';
+      renderMath(txt);
+      renderMath(optsEl);
+    } else {
+      const lbl = `Câu hỏi nhanh #${qIndex + 1}`;
+      hdr.textContent = lbl;
+      document.getElementById('projQLabel').textContent = lbl;
+      txt.innerHTML = 'Chế độ hỏi nhanh — chọn đáp án đúng (tùy chọn) rồi quét cả lớp.';
+      txt.style.color = 'var(--ink-muted)';
+      optsEl.classList.add('hidden');
+      currentCorrect = '';
+    }
+    syncKeyButtons();
+    renderPoll();
+    if (!fromRemote && syncRole === 'host') broadcastHostState();
+  }
+
+  function setReveal(val, fromRemote = false) {
+    revealAnswer = Boolean(val);
+    const label = revealAnswer ? '🙈 Ẩn đáp án' : '👁 Hiện đáp án';
+    document.getElementById('revealBtn').textContent = label;
+    document.getElementById('projRevealBtn').textContent = label;
+    syncKeyButtons();
+    renderPoll();
+    if (!fromRemote) {
+      if (syncRole === 'host') broadcastHostState();
+      else if (syncRole === 'remote' && syncHandle) syncHandle.send({ type: 'cmd', cmd: 'reveal', value: revealAnswer });
+    }
+  }
+
+  function syncKeyButtons() {
+    document.querySelectorAll('.pk-key-btn').forEach(b => {
+      b.classList.toggle('active', b.dataset.ans === currentCorrect && (revealAnswer || syncRole !== 'host'));
+    });
+    document.querySelectorAll('.pk-opt').forEach(el => {
+      el.classList.toggle('correct', revealAnswer && el.dataset.opt === currentCorrect);
+    });
+  }
+
+  document.querySelectorAll('.pk-key-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      currentCorrect = currentCorrect === btn.dataset.ans ? '' : btn.dataset.ans;
+      syncKeyButtons();
+      renderPoll();
+      if (syncRole === 'host') broadcastHostState();
+    });
+  });
+
+  document.getElementById('revealBtn').addEventListener('click', () => setReveal(!revealAnswer));
+  document.getElementById('projRevealBtn').addEventListener('click', () => setReveal(!revealAnswer));
+
+  function goPrevQ() {
+    if (syncRole === 'remote' && syncHandle) { syncHandle.send({ type: 'cmd', cmd: 'prev' }); return; }
+    if (qIndex > 0) loadQuestionAt(qIndex - 1);
+  }
+  function goNextQ() {
+    if (syncRole === 'remote' && syncHandle) { syncHandle.send({ type: 'cmd', cmd: 'next' }); return; }
+    if (!examQuestions.length || qIndex < examQuestions.length - 1) loadQuestionAt(qIndex + 1);
+  }
+  document.getElementById('prevQBtn').addEventListener('click', goPrevQ);
+  document.getElementById('projPrevBtn').addEventListener('click', goPrevQ);
+  document.getElementById('nextQBtn').addEventListener('click', goNextQ);
+
+  function renderPoll() {
+    const cnt = { A: 0, B: 0, C: 0, D: 0 };
+    const entries = Object.entries(currentResponses);
+    entries.forEach(([, a]) => { if (cnt[a] != null) cnt[a]++; });
+    const total = entries.length;
+    document.getElementById('scannedBadge').textContent = Object.keys(roster).length
+      ? `${total}/${Object.keys(roster).length} HS`
+      : `${total} thẻ`;
+    document.getElementById('liveCountTag').textContent = `Đã quét: ${total} thẻ`;
+
+    LETTERS.forEach(L => {
+      const pct = total ? Math.round((cnt[L] / total) * 100) : 0;
+      document.getElementById(`fill${L}`).style.width = `${pct}%`;
+      document.getElementById(`cnt${L}`).textContent = `${cnt[L]} (${pct}%)`;
+      document.getElementById(`lbl${L}`).classList.toggle('ans', revealAnswer && currentCorrect === L);
+    });
+
+    const cp = document.getElementById('correctPct');
+    if (revealAnswer && currentCorrect && total) {
+      cp.innerHTML = `🎯 Tỉ lệ đúng (<strong>${currentCorrect}</strong>): <strong>${cnt[currentCorrect]}/${total} (${Math.round((cnt[currentCorrect] / total) * 100)}%)</strong>`;
+    } else if (currentCorrect && !revealAnswer) {
+      cp.textContent = 'Đáp án đúng đang được ẩn (bấm "Hiện đáp án" để công bố).';
+    } else {
+      cp.textContent = '';
+    }
+
+    const chips = document.getElementById('studentChips');
+    const rosterIds = Object.keys(roster).map(Number);
+    const allIds = Array.from(new Set([...rosterIds, ...entries.map(([id]) => Number(id))])).sort((a, b) => a - b);
+    if (!allIds.length) {
+      chips.innerHTML = '<span style="font-size:12px;color:var(--ink-subtle)">Chưa quét được thẻ nào ở câu này.</span>';
+      return;
+    }
+    chips.innerHTML = allIds.map(id => {
+      const ans = currentResponses[id];
+      const st = roster[id];
+      const nm = st ? `#${id} ${st.name.split(' ').pop()}` : `#${id}`;
+      let cls = 'pk-chip';
+      if (ans) {
+        if (revealAnswer && currentCorrect) cls += (ans === currentCorrect ? ' done' : ' wrong');
+        else cls += ' done';
+      }
+      return `<span class="${cls}" title="${ExamStore.escapeHtml(st?.name || ('Thẻ #' + id))}">${ExamStore.escapeHtml(nm)}${ans ? `: <strong>${revealAnswer ? ans : '✓'}</strong>` : ''}</span>`;
+    }).join('');
+  }
+
+  function clearCurrentQ(fromRemote = false) {
+    currentResponses = {};
+    renderPoll();
+    if (!fromRemote) {
+      if (syncRole === 'host') broadcastHostState();
+      else if (syncRole === 'remote' && syncHandle) syncHandle.send({ type: 'cmd', cmd: 'clear' });
+    }
+  }
+  document.getElementById('clearQBtn').addEventListener('click', () => clearCurrentQ(false));
+
+  function saveAndNextQ(fromRemote = false) {
+    if (!fromRemote && syncRole === 'remote' && syncHandle) {
+      syncHandle.send({ type: 'cmd', cmd: 'saveNext' });
+      return;
+    }
+    const qText = (examQuestions[qIndex]?.text) || `Câu hỏi nhanh #${sessionLog.length + 1}`;
+    sessionLog.push({
+      text: qText,
+      correctAnswer: currentCorrect,
+      responses: { ...currentResponses }
+    });
+    currentResponses = {};
+    ExamStore.toast(`✓ Đã chốt Câu ${sessionLog.length}!`, 'success');
+    loadQuestionAt(qIndex + 1, false);
+    saveSessionLocal();
+  }
+  document.getElementById('saveNextBtn').addEventListener('click', () => saveAndNextQ(false));
+  document.getElementById('projSaveNextBtn').addEventListener('click', () => saveAndNextQ(false));
+
+  // ==================== LIVE MULTI-CARD AR SCANNER ====================
+  function drawCardsOverlay(cards) {
+    const v = document.getElementById('camVideo');
+    const stage = document.getElementById('camStage');
+    const ov = document.getElementById('camOverlay');
+    const vw = v.videoWidth, vh = v.videoHeight;
+    if (!vw || !vh) return;
+    const rect = stage.getBoundingClientRect();
+    const dw = Math.max(1, Math.round(rect.width)), dh = Math.max(1, Math.round(rect.height));
+    if (ov.width !== dw || ov.height !== dh) { ov.width = dw; ov.height = dh; }
+    const ctx = ov.getContext('2d');
+    ctx.clearRect(0, 0, dw, dh);
+
+    const vAspect = vw / vh, dAspect = dw / dh;
+    let drawW = dw, drawH = dh, offX = 0, offY = 0;
+    if (vAspect > dAspect) { drawH = dw / vAspect; offY = (dh - drawH) * 0.5; }
+    else { drawW = dh * vAspect; offX = (dw - drawW) * 0.5; }
+    const sx = drawW / Math.max(1, workCanvas.width);
+    const sy = drawH / Math.max(1, workCanvas.height);
+
+    for (const c of cards) {
+      const pts = c.quad.map(p => ({ x: offX + p.x * sx, y: offY + p.y * sy }));
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      pts.slice(1).forEach(p => ctx.lineTo(p.x, p.y));
+      ctx.closePath();
+      ctx.strokeStyle = '#34d399';
+      ctx.fillStyle = 'rgba(16,185,129,.22)';
+      ctx.lineWidth = 3;
+      ctx.fill();
+      ctx.stroke();
+
+      const st = roster[c.cardId];
+      const tag = st ? `#${c.cardId} ${st.name.split(' ').pop()}` : `#${c.cardId}`;
+      const cx = offX + c.cx * sx;
+      const topY = Math.min(...pts.map(p => p.y)) - 8;
+      ctx.font = 'bold 12px system-ui, sans-serif';
+      const tw = ctx.measureText(tag).width + 14;
+      ctx.fillStyle = 'rgba(21,122,80,.92)';
+      ctx.fillRect(cx - tw * 0.5, topY - 20, tw, 20);
+      ctx.fillStyle = '#fff';
+      ctx.textAlign = 'center';
+      ctx.fillText(tag, cx, topY - 6);
+      ctx.restore();
+    }
+  }
+
+  function applyScannedCards(cards) {
+    let newlyAdded = 0;
+    const delta = {};
+    for (const c of cards) {
+      if (currentResponses[c.cardId] !== c.answer) {
+        currentResponses[c.cardId] = c.answer;
+        delta[c.cardId] = c.answer;
+        newlyAdded++;
+      }
+    }
+    if (newlyAdded > 0) {
+      beep(1020);
+      if (navigator.vibrate) try { navigator.vibrate(35); } catch {}
+      renderPoll();
+      if (syncRole === 'remote' && syncHandle) {
+        syncHandle.send({ type: 'scan', delta });
+      } else if (syncRole === 'host' && syncHandle) {
+        broadcastHostState();
+      }
+      saveSessionLocal();
+    }
+    return newlyAdded;
+  }
+
+  function liveTick(ts) {
+    if (!camStream) return;
+    liveLoopId = requestAnimationFrame(liveTick);
+    const v = document.getElementById('camVideo');
+    if (v.readyState < 2 || !v.videoWidth) return;
+    if (ts - lastScanAt < 180) return;
+    lastScanAt = ts;
+
+    const maxDim = 640;
+    const sc = Math.max(v.videoWidth, v.videoHeight) > maxDim ? maxDim / Math.max(v.videoWidth, v.videoHeight) : 1;
+    const ww = Math.round(v.videoWidth * sc), wh = Math.round(v.videoHeight * sc);
+    if (workCanvas.width !== ww || workCanvas.height !== wh) { workCanvas.width = ww; workCanvas.height = wh; }
+    workCtx.drawImage(v, 0, 0, ww, wh);
+
+    const cards = PlickersEngine.scanCardsFromCanvas(workCanvas, { maxDim: 640 });
+    drawCardsOverlay(cards);
+    applyScannedCards(cards);
+    const pill = document.getElementById('camPill');
+    if (cards.length) {
+      pill.textContent = `✓ Đang bắt ${cards.length} thẻ (${cards.map(c => '#' + c.cardId).slice(0, 5).join(', ')})`;
+      pill.className = 'pk-pill ok';
+    } else {
+      pill.textContent = 'Lia camera chậm qua các thẻ học sinh...';
+      pill.className = 'pk-pill';
+    }
+  }
+
+  document.getElementById('startCamBtn').addEventListener('click', async () => {
+    unlockAudio();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      ExamStore.toast('Trình duyệt không hỗ trợ live camera (hãy dùng nút 📷 Chụp ảnh).', 'amber', 4000);
+      return;
+    }
+    stopCam();
+    try {
+      camStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false
+      });
+      const v = document.getElementById('camVideo');
+      v.srcObject = camStream;
+      await v.play().catch(() => {});
+      const track = camStream.getVideoTracks()[0];
+      if (track && track.getCapabilities) {
+        const caps = track.getCapabilities();
+        if (caps.focusMode && caps.focusMode.includes('continuous')) {
+          track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+        }
+      }
+      document.getElementById('camWrap').classList.remove('hidden');
+      liveLoopId = requestAnimationFrame(liveTick);
+    } catch {
+      ExamStore.toast('Không mở được camera trực tiếp (cần HTTPS / GitHub Pages). Dùng nút 📷 Chụp ảnh!', 'amber', 4500);
+    }
+  });
+
+  function stopCam() {
+    if (liveLoopId) { cancelAnimationFrame(liveLoopId); liveLoopId = null; }
+    if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+    document.getElementById('camWrap').classList.add('hidden');
+  }
+  document.getElementById('stopCamBtn').addEventListener('click', stopCam);
+
+  // Static photo fallback (works on plain HTTP LAN!)
+  document.getElementById('snapPhotoBtn').addEventListener('click', () => document.getElementById('snapPhotoInput').click());
+  document.getElementById('snapPhotoInput').addEventListener('change', async (e) => {
+    const f = e.target.files?.[0]; e.target.value = '';
+    if (!f) return;
+    unlockAudio();
+    const url = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
+    const img = new Image();
+    await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = url; });
+    const c = document.createElement('canvas');
+    const s = Math.max(img.width, img.height) > 1280 ? 1280 / Math.max(img.width, img.height) : 1;
+    c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const cards = PlickersEngine.scanCardsFromCanvas(c, { maxDim: 960 });
+    applyScannedCards(cards);
+    ExamStore.toast(cards.length ? `✓ Quét được ${cards.length} thẻ!` : '⚠ Chưa thấy thẻ nào — giữ thẻ phẳng, tránh bóng lóa!', cards.length ? 'success' : 'amber', 3500);
+  });
+
+  // ==================== TAB 2: PRINTABLE CARDS ====================
+  document.getElementById('openPrintBtn').addEventListener('click', () => {
+    const fromId = Number(document.getElementById('printFrom').value) || 1;
+    const toId = Number(document.getElementById('printTo').value) || 40;
+    const perPage = Number(document.getElementById('printPerPage').value) || 2;
+    const useNames = document.getElementById('printNamesChk').checked;
+    const html = PlickersEngine.generatePrintableCardsHTML({ fromId, toId, perPage, roster: useNames ? roster : {} });
+    const w = window.open('', '_blank');
+    if (w) { w.document.open(); w.document.write(html); w.document.close(); }
+    else ExamStore.downloadText(`bo-the-plickers-${fromId}-${toId}.html`, html, 'text/html;charset=utf-8');
+  });
+
+  // ==================== TAB 3: RESULTS & EXCEL ====================
+  function renderResultsTable() {
+    const ovEl = document.getElementById('resultsOverview');
+    const wrap = document.getElementById('resultsWrap');
+    const qWrap = document.getElementById('qStatsWrap');
+    const btn = document.getElementById('exportExcelBtn');
+    btn.disabled = !sessionLog.length;
+    if (!sessionLog.length) {
+      ovEl.innerHTML = '';
+      wrap.innerHTML = '<div style="padding:24px;text-align:center;color:var(--ink-muted);font-size:13px">Chưa có câu nào được chốt.</div>';
+      qWrap.innerHTML = '';
+      return;
+    }
+
+    const sum = PlickersEngine.computeSessionSummary(sessionLog, roster);
+    const ov = sum.overview;
+    const hardHtml = ov.hardestTop3.length
+      ? `<div style="margin-top:8px;padding:9px 11px;border-radius:10px;background:color-mix(in srgb,#d97706 10%,var(--bg-inset));border:1px solid color-mix(in srgb,#d97706 30%,transparent);font-size:12.5px">
+          <strong>🔥 Top câu sai nhiều nhất (ưu tiên chữa tại lớp):</strong>
+          ${ov.hardestTop3.map(q => `<span class="badge" style="margin-left:6px">Câu ${q.num}: đúng ${q.correctPct}% (${q.correct})</span>`).join('')}
+        </div>`
+      : '';
+    ovEl.innerHTML = `
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px">
+        <div style="background:var(--bg-inset);border:1px solid var(--border);border-radius:10px;padding:9px;text-align:center"><div style="font-family:var(--font-mono);font-size:20px;font-weight:700;color:var(--primary)">${ov.totalQuestions}</div><div style="font-size:11.5px;color:var(--ink-muted)">Câu đã chốt</div></div>
+        <div style="background:var(--bg-inset);border:1px solid var(--border);border-radius:10px;padding:9px;text-align:center"><div style="font-family:var(--font-mono);font-size:20px;font-weight:700;color:var(--primary)">${ov.participated}/${ov.totalStudents}</div><div style="font-size:11.5px;color:var(--ink-muted)">HS tham gia</div></div>
+        <div style="background:var(--bg-inset);border:1px solid var(--border);border-radius:10px;padding:9px;text-align:center"><div style="font-family:var(--font-mono);font-size:20px;font-weight:700;color:#157a50">${ov.meanRatio !== null ? ov.meanRatio + '%' : '—'}</div><div style="font-size:11.5px;color:var(--ink-muted)">Tỉ lệ đúng TB</div></div>
+        <div style="background:var(--bg-inset);border:1px solid var(--border);border-radius:10px;padding:9px;text-align:center"><div style="font-family:var(--font-mono);font-size:20px;font-weight:700;color:var(--primary)">${ov.meanScore !== null ? ov.meanScore : '—'}</div><div style="font-size:11.5px;color:var(--ink-muted)">Điểm TB (10)</div></div>
+      </div>${hardHtml}`;
+
+    const hdr = `<tr><th>Thẻ</th><th class="left">Họ và tên</th><th>Lớp</th>${sessionLog.map((_, i) => `<th>C${i + 1}</th>`).join('')}<th>Đúng (m)</th><th>Sai (n)</th><th>Trống</th><th>Tỉ lệ m/(m+n)</th><th>Điểm</th></tr>`;
+    const rows = sum.students.map(s => {
+      const cells = s.answers.map((a, qi) => {
+        const corr = sessionLog[qi].correctAnswer;
+        const col = (corr && a) ? (a === corr ? '#157a50' : '#dc2626') : '';
+        return `<td style="color:${col};font-weight:700">${a || '—'}</td>`;
+      }).join('');
+      return `<tr>
+        <td><strong>#${s.id}</strong></td>
+        <td class="left">${ExamStore.escapeHtml(s.name)}</td>
+        <td>${ExamStore.escapeHtml(s.className)}</td>
+        ${cells}
+        <td style="color:#157a50;font-weight:700">${s.graded ? s.right : '—'}</td>
+        <td style="color:#dc2626;font-weight:700">${s.graded ? s.wrong : '—'}</td>
+        <td style="color:var(--ink-muted)">${s.graded ? s.unanswered : '—'}</td>
+        <td><strong>${s.ratioPct !== null ? s.ratioPct + '%' : '—'}</strong></td>
+        <td><strong>${s.score10 !== null ? s.score10.toFixed(1) : '—'}</strong></td>
+      </tr>`;
+    }).join('');
+    wrap.innerHTML = `<table class="pk-table"><thead>${hdr}</thead><tbody>${rows}</tbody></table>`;
+
+    const qHdr = `<tr><th>Câu</th><th class="left">Nội dung</th><th>Đ.án</th><th>A</th><th>B</th><th>C</th><th>D</th><th>Đúng %</th><th class="left">Nhận xét</th></tr>`;
+    const qRows = sum.questions.map(q => `<tr>
+      <td><strong>Câu ${q.num}</strong></td>
+      <td class="left" style="max-width:260px;overflow:hidden;text-overflow:ellipsis">${ExamStore.escapeHtml(q.text)}</td>
+      <td><strong>${q.correct || '—'}</strong></td>
+      <td>${q.cnt.A} <small style="color:var(--ink-muted)">(${q.pct.A}%)</small></td>
+      <td>${q.cnt.B} <small style="color:var(--ink-muted)">(${q.pct.B}%)</small></td>
+      <td>${q.cnt.C} <small style="color:var(--ink-muted)">(${q.pct.C}%)</small></td>
+      <td>${q.cnt.D} <small style="color:var(--ink-muted)">(${q.pct.D}%)</small></td>
+      <td style="font-weight:700;color:${q.correctPct !== null && q.correctPct < 50 ? '#dc2626' : '#157a50'}">${q.correctPct !== null ? q.correctPct + '%' : '—'}</td>
+      <td class="left" style="font-size:12px">${ExamStore.escapeHtml(q.note)}</td>
+    </tr>`).join('');
+    qWrap.innerHTML = `<table class="pk-table"><thead>${qHdr}</thead><tbody>${qRows}</tbody></table>`;
+  }
+
+  document.getElementById('exportExcelBtn').addEventListener('click', () => {
+    if (!sessionLog.length) return;
+    const fname = `KetQua_Plickers_${ExamStore.slugify(sessionTitle)}.xlsx`;
+    PlickersEngine.exportSessionExcel(sessionTitle, sessionLog, roster, fname);
+    ExamStore.toast(`✓ Đã xuất "${fname}" (gồm 3 sheet: BangDiem, ThongKeCau, TongQuan)!`, 'success');
+  });
+  document.getElementById('clearSessionBtn').addEventListener('click', () => {
+    if (!sessionLog.length || !confirm('Xóa toàn bộ kết quả phiên Plickers hiện tại?')) return;
+    sessionLog = [];
+    currentResponses = {};
+    try { localStorage.removeItem(SESSION_KEY); } catch {}
+    loadQuestionAt(0);
+    renderResultsTable();
+  });
+
+  // ==================== DUAL-SCREEN LIVE SYNC (LAPTOP PROJECTOR <-> PHONE) ====================
+  function setSyncUI(dotMode, text) {
+    document.getElementById('syncDot').className = 'pk-sync-dot' + (dotMode ? ' ' + dotMode : '');
+    document.getElementById('syncText').textContent = text;
+  }
+
+  function broadcastHostState() {
+    if (syncRole !== 'host' || !syncHandle) return;
+    const qObj = examQuestions[qIndex] || null;
+    syncHandle.broadcast({
+      type: 'state',
+      sessionTitle,
+      qIndex,
+      qTotal: examQuestions.length,
+      question: qObj ? { text: qObj.text, options: qObj.options, correctAnswer: qObj.correctAnswer } : null,
+      revealAnswer,
+      currentCorrect,
+      responses: currentResponses,
+      roster
+    });
+  }
+
+  function disconnectSync() {
+    if (syncHandle) { try { syncHandle.destroy(); } catch {} syncHandle = null; }
+    syncRole = 'standalone';
+    document.body.classList.remove('pk-projector');
+    document.getElementById('hostQrPanel').classList.add('hidden');
+    document.getElementById('projToggleBtn').classList.add('hidden');
+    document.getElementById('disconnectSyncBtn').classList.add('hidden');
+    document.getElementById('hostSyncBtn').classList.remove('hidden');
+    document.getElementById('joinSyncBtn').classList.remove('hidden');
+    document.getElementById('joinCodeInput').classList.add('hidden');
+    document.getElementById('joinGoBtn').classList.add('hidden');
+    setSyncUI('', 'Chế độ độc lập (1 máy)');
+  }
+
+  function startHostRoom() {
+    disconnectSync();
+    try {
+      syncRole = 'host';
+      setSyncUI('wait', 'Đang tạo phòng đồng bộ...');
+      syncHandle = PlickersSync.createHost((type, payload) => {
+        if (type === 'ready') {
+          const code = payload.code;
+          const url = `${location.origin}${location.pathname}?room=${code}`;
+          document.getElementById('hostCodeDisplay').textContent = code;
+          document.getElementById('projSyncTag').textContent = `Phòng ${code}`;
+          document.getElementById('hostQrImg').src = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(url)}`;
+          document.getElementById('hostQrPanel').classList.remove('hidden');
+          document.getElementById('projToggleBtn').classList.remove('hidden');
+          document.getElementById('disconnectSyncBtn').classList.remove('hidden');
+          document.getElementById('hostSyncBtn').classList.add('hidden');
+          document.getElementById('joinSyncBtn').classList.add('hidden');
+          document.getElementById('copyRoomLinkBtn').onclick = () => {
+            if (navigator.clipboard) navigator.clipboard.writeText(url).then(() => ExamStore.toast('✓ Đã copy link phòng!', 'success'));
+          };
+          setSyncUI('wait', `Phòng ${code} — chờ điện thoại kết nối...`);
+        } else if (type === 'peer-open') {
+          setSyncUI('on', `Phòng ${syncHandle.getCode()} • ${payload.count} điện thoại đã kết nối`);
+          document.getElementById('projSyncTag').textContent = `Phòng ${syncHandle.getCode()} (${payload.count} ĐT)`;
+          broadcastHostState();
+          ExamStore.toast('✓ Điện thoại quét đã kết nối đồng bộ!', 'success');
+        } else if (type === 'peer-close') {
+          setSyncUI(payload.count ? 'on' : 'wait', `Phòng ${syncHandle.getCode()} • ${payload.count} điện thoại kết nối`);
+          document.getElementById('projSyncTag').textContent = `Phòng ${syncHandle.getCode()} (${payload.count} ĐT)`;
+        } else if (type === 'message') {
+          const m = payload.msg || {};
+          if (m.type === 'scan' && m.delta) {
+            let changed = false;
+            for (const [id, ans] of Object.entries(m.delta)) {
+              if (currentResponses[id] !== ans) { currentResponses[id] = ans; changed = true; }
+            }
+            if (changed) { renderPoll(); broadcastHostState(); }
+          } else if (m.type === 'cmd') {
+            if (m.cmd === 'prev') goPrevQ();
+            else if (m.cmd === 'next') goNextQ();
+            else if (m.cmd === 'reveal') setReveal(m.value, true), broadcastHostState();
+            else if (m.cmd === 'clear') clearCurrentQ(true), broadcastHostState();
+            else if (m.cmd === 'saveNext') saveAndNextQ(true);
+          }
+        } else if (type === 'error') {
+          setSyncUI('', 'Lỗi: ' + payload.message);
+          ExamStore.toast(payload.message, 'danger', 4500);
+        }
+      });
+    } catch (err) {
+      disconnectSync();
+      ExamStore.toast(err.message, 'danger', 4500);
+    }
+  }
+
+  function joinRemoteRoom(rawCode) {
+    const code = PlickersSync.cleanCode(rawCode);
+    if (code.length < 4) return ExamStore.toast('Hãy nhập mã phòng gồm 4 chữ số.', 'amber');
+    disconnectSync();
+    try {
+      syncRole = 'remote';
+      setSyncUI('wait', `Đang kết nối phòng ${code}...`);
+      syncHandle = PlickersSync.createRemote(code, (type, payload) => {
+        if (type === 'connected') {
+          document.getElementById('disconnectSyncBtn').classList.remove('hidden');
+          document.getElementById('hostSyncBtn').classList.add('hidden');
+          document.getElementById('joinSyncBtn').classList.add('hidden');
+          document.getElementById('joinCodeInput').classList.add('hidden');
+          document.getElementById('joinGoBtn').classList.add('hidden');
+          setSyncUI('on', `Đang điều khiển & quét cho phòng ${code}`);
+          ExamStore.toast(`✓ Đã kết nối tới Laptop (phòng ${code})!`, 'success');
+        } else if (type === 'message') {
+          const m = payload.msg || {};
+          if (m.type === 'state') {
+            if (m.roster) roster = m.roster;
+            if (m.sessionTitle) sessionTitle = m.sessionTitle;
+            qIndex = m.qIndex || 0;
+            revealAnswer = Boolean(m.revealAnswer);
+            currentCorrect = m.currentCorrect || '';
+            currentResponses = m.responses || {};
+            const hdr = document.getElementById('qHeader');
+            const txt = document.getElementById('qText');
+            const optsEl = document.getElementById('qOpts');
+            if (m.question) {
+              hdr.textContent = `Câu ${qIndex + 1} / ${m.qTotal || '?'}`;
+              txt.textContent = m.question.text;
+              txt.style.color = 'var(--ink)';
+              optsEl.classList.remove('hidden');
+              optsEl.innerHTML = (m.question.options || []).map((o, oi) => `<div class="pk-opt" data-opt="${LETTERS[oi]}"><strong>${LETTERS[oi]}.</strong> ${ExamStore.escapeHtml(o)}</div>`).join('');
+              renderMath(txt); renderMath(optsEl);
+            } else {
+              hdr.textContent = `Câu hỏi nhanh #${qIndex + 1}`;
+              txt.textContent = 'Đang đồng bộ chế độ hỏi nhanh từ Laptop.';
+              optsEl.classList.add('hidden');
+            }
+            document.getElementById('revealBtn').textContent = revealAnswer ? '🙈 Ẩn đáp án' : '👁 Hiện đáp án';
+            syncKeyButtons();
+            renderPoll();
+          }
+        } else if (type === 'disconnected') {
+          setSyncUI('wait', `Mất kết nối phòng ${code}...`);
+        } else if (type === 'error') {
+          setSyncUI('', 'Lỗi: ' + payload.message);
+          ExamStore.toast(payload.message, 'danger', 4500);
+        }
+      });
+    } catch (err) {
+      disconnectSync();
+      ExamStore.toast(err.message, 'danger', 4500);
+    }
+  }
+
+  document.getElementById('hostSyncBtn').addEventListener('click', startHostRoom);
+  document.getElementById('projToggleBtn').addEventListener('click', () => document.body.classList.add('pk-projector'));
+  document.getElementById('projExitBtn').addEventListener('click', () => document.body.classList.remove('pk-projector'));
+  document.getElementById('hideQrBtn').addEventListener('click', () => document.getElementById('hostQrPanel').classList.add('hidden'));
+  document.getElementById('joinSyncBtn').addEventListener('click', () => {
+    document.getElementById('joinCodeInput').classList.remove('hidden');
+    document.getElementById('joinGoBtn').classList.remove('hidden');
+    document.getElementById('joinCodeInput').focus();
+  });
+  document.getElementById('joinGoBtn').addEventListener('click', () => joinRemoteRoom(document.getElementById('joinCodeInput').value));
+  document.getElementById('disconnectSyncBtn').addEventListener('click', disconnectSync);
+
+  // Keyboard shortcuts for Presenter / Laptop Projector mode!
+  document.addEventListener('keydown', (e) => {
+    if (!document.body.classList.contains('pk-projector')) return;
+    if (e.key === 'ArrowRight') goNextQ();
+    else if (e.key === 'ArrowLeft') goPrevQ();
+    else if (e.key === ' ') { e.preventDefault(); setReveal(!revealAnswer); }
+    else if (e.key === 'Escape') document.body.classList.remove('pk-projector');
+  });
+
+  // Restore saved classroom session unless joining a laptop room as phone remote
+  const urlRoom = new URLSearchParams(location.search).get('room');
+  if (!urlRoom) {
+    const restored = restoreSessionLocal();
+    loadQuestionAt(qIndex);
+    if (restored && sessionLog.length) ExamStore.toast(`✓ Đã khôi phục phiên trước (${sessionLog.length} câu đã chốt).`, 'success', 3500);
+  } else {
+    loadQuestionAt(0);
+    setTimeout(() => joinRemoteRoom(urlRoom), 250);
+  }
+})();
+</script>
+</body>
+</html>
