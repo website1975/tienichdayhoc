@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Trộn 4 mã đề từ file Word (.docx) — Không lưu server</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/styles.css">
+<style>
+  body { background: var(--bg); padding-bottom: 50px; }
+  .tw-wrap { max-width: 1080px; margin: 0 auto; padding: 18px 16px; display: flex; flex-direction: column; gap: 16px; }
+  .tw-card { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 16px; padding: 18px; box-shadow: var(--shadow-sm); }
+  .tw-card h2 { margin: 0 0 10px; font-size: 16px; display: flex; align-items: center; gap: 8px; }
+  .tw-opts-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 16px; margin-top: 12px; }
+  .tw-chk { display: flex; align-items: center; gap: 7px; font-size: 13.5px; cursor: pointer; }
+  .tw-stat-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin: 12px 0; }
+  .tw-stat { background: var(--bg-inset); border: 1px solid var(--border); border-radius: 10px; padding: 10px; text-align: center; }
+  .tw-stat .v { font-family: var(--font-mono); font-size: 20px; font-weight: 700; color: var(--primary); }
+  .tw-stat .l { font-size: 12px; color: var(--ink-muted); }
+  .tw-table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; max-height: 460px; overflow-y: auto; }
+  .tw-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .tw-table th, .tw-table td { padding: 7px 9px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+  .tw-table th { background: var(--bg-inset); position: sticky; top: 0; z-index: 2; font-weight: 700; }
+  .tw-table tr:last-child td { border-bottom: none; }
+  .tw-ans-inp { width: 92px; padding: 4px 6px; font-family: var(--font-mono); font-weight: 700; font-size: 13px; text-align: center; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-elev); color: var(--ink); }
+  .tw-ans-miss { border-color: #d97706; background: #fffbeb; }
+  .tw-export-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .tw-privacy { font-size: 12.5px; color: var(--ink-muted); background: var(--primary-soft); border: 1px solid color-mix(in srgb, var(--primary) 22%, transparent); border-radius: 10px; padding: 10px 12px; }
+</style>
+</head>
+<body>
+
+<header class="topbar" style="padding:10px 16px">
+  <div class="brand">
+    <div class="brand-mark" style="width:34px;height:34px;font-size:15px">W</div>
+    <div class="brand-text">
+      <span class="brand-title" style="font-size:15px">Trộn đề Word (.docx)</span>
+      <span class="brand-sub">Giữ nguyên MathType, Equation, ảnh & định dạng</span>
+    </div>
+  </div>
+  <div class="topbar-actions" style="display:flex;gap:6px;flex-wrap:wrap">
+    <a href="cham-nhanh.html" class="btn btn-xs btn-amber">📱 Chấm nhanh OMR</a>
+    <a href="admin.html" class="btn btn-xs">⚙ Admin</a>
+    <button id="themeBtn" class="btn btn-xs">🌓</button>
+  </div>
+</header>
+
+<main class="tw-wrap">
+  <div class="tw-privacy">
+    <strong>🔒 Xử lý 100% trên máy bạn:</strong> File Word chỉ được đọc và xáo trộn trực tiếp trong bộ nhớ trình duyệt — <strong>không tải lên, không lưu trữ bất kỳ dữ liệu nào trên server</strong>. Toàn bộ công thức <strong>MathType, Word Equation, hình ảnh, bảng biểu, font chữ</strong> được giữ nguyên gốc từng khối XML.
+  </div>
+
+  <!-- STEP 1: Upload & Options -->
+  <section class="tw-card">
+    <h2><span class="badge badge-primary">Bước 1</span> Chọn file Word hoàn chỉnh (<code>.docx</code>)</h2>
+    <div id="dropzone" class="dropzone" style="padding:26px 16px;cursor:pointer">
+      <div class="dz-title">Kéo thả file đề Word (<code>.docx</code>) vào đây hoặc bấm để chọn</div>
+      <div class="dz-sub">Hỗ trợ đề chuẩn GDPT 2018 (PHẦN I, PHẦN II, PHẦN III). Tự nhận diện đáp án gạch chân / tô màu đỏ và dòng <code>Đáp số : xxx</code>.</div>
+      <input id="fileInput" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" class="hidden">
+    </div>
+
+    <div class="tw-opts-grid">
+      <div class="field">
+        <label>Danh sách mã đề (cách nhau dấu phẩy)</label>
+        <input id="codesInput" class="input textarea-mono" value="101, 102, 103, 104">
+      </div>
+      <label class="tw-chk"><input type="checkbox" id="chkShuffleOpt" checked> Đảo phương án A / B / C / D (Phần I)</label>
+      <label class="tw-chk"><input type="checkbox" id="chkShuffleTf"> Đảo ý a / b / c / d (Phần II)</label>
+      <label class="tw-chk"><input type="checkbox" id="chkStripHighlight" checked> Xóa gạch chân & màu đỏ đáp án ở bản đề HS</label>
+      <label class="tw-chk"><input type="checkbox" id="chkStripShort" checked> Ẩn dòng <code>Đáp số : ...</code> ở bản đề HS</label>
+      <label class="tw-chk"><input type="checkbox" id="chkKeyPage" checked> Kèm trang Bảng đáp án tổng hợp cuối file gộp</label>
+    </div>
+
+    <div id="parseStatus" style="font-size:13px;color:var(--ink-muted);margin-top:10px"></div>
+  </section>
+
+  <!-- STEP 2: Detected Questions & Answer Verification -->
+  <section id="reviewCard" class="tw-card hidden">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <h2 style="margin:0"><span class="badge badge-primary">Bước 2</span> Kiểm tra nhanh đáp án gốc (có thể sửa trực tiếp)</h2>
+      <span id="missingWarn" style="font-size:12.5px;color:var(--amber);font-weight:600"></span>
+    </div>
+
+    <div id="statStrip" class="tw-stat-strip"></div>
+
+    <div class="tw-table-wrap">
+      <table class="tw-table">
+        <thead>
+          <tr>
+            <th style="width:76px">Phần</th>
+            <th style="width:66px">Câu</th>
+            <th>Nội dung tóm tắt</th>
+            <th style="width:118px;text-align:center">Đáp án gốc</th>
+            <th style="width:200px">Ghi chú bố cục</th>
+          </tr>
+        </thead>
+        <tbody id="qTableBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- STEP 3: Export Shuffled DOCX & Answer Keys -->
+  <section id="exportCard" class="tw-card hidden">
+    <h2><span class="badge badge-success">Bước 3</span> Xáo trộn & Xuất file (không lưu lên server)</h2>
+    <p style="margin:0 0 12px;font-size:13px;color:var(--ink-muted)">Bấm <strong>Trộn bộ mã đề</strong> để tạo thứ tự ngẫu nhiên mới, sau đó xuất file Word và file đáp án Excel/JSON dùng ngay cho <strong>Chấm nhanh OMR</strong>.</p>
+
+    <div class="tw-export-row" style="margin-bottom:12px">
+      <button id="shuffleBtn" class="btn btn-primary">🔀 Trộn bộ mã đề mới</button>
+      <button id="expCombinedDocxBtn" class="btn btn-success" disabled>⬇ Xuất 1 file Word gộp (4 mã đề)</button>
+      <button id="expZipDocxBtn" class="btn btn-amber" disabled>⬇ Xuất 4 file Word riêng (.zip)</button>
+    </div>
+
+    <div class="tw-export-row">
+      <button id="expKeyXlsxBtn" class="btn btn-sm btn-success" disabled>⬇ Xuất Đáp án Excel (DapAn_4MaDe.xlsx)</button>
+      <button id="expKeyJsonBtn" class="btn btn-sm" disabled>⬇ Xuất Đáp án JSON (~2KB cho Chấm nhanh)</button>
+    </div>
+
+    <div id="variantSummary" style="margin-top:12px;font-size:13px;color:var(--ink-muted)"></div>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="assets/library-store.js?v=15"></script>
+<script src="assets/omr-engine.js?v=15"></script>
+<script src="assets/docx-shuffler.js?v=3"></script>
+<script>
+(function () {
+  'use strict';
+  let parsedDoc = null;
+  let currentVariantSet = null;
+
+  ExamStore.applyTheme();
+  document.getElementById('themeBtn').addEventListener('click', () => ExamStore.toggleTheme());
+
+  const dz = document.getElementById('dropzone');
+  const fi = document.getElementById('fileInput');
+  dz.addEventListener('click', () => fi.click());
+  dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('drag'); });
+  dz.addEventListener('dragleave', () => dz.classList.remove('drag'));
+  dz.addEventListener('drop', (e) => {
+    e.preventDefault(); dz.classList.remove('drag');
+    const f = e.dataTransfer?.files?.[0];
+    if (f) handleDocxFile(f);
+  });
+  fi.addEventListener('change', (e) => {
+    const f = e.target.files?.[0]; e.target.value = '';
+    if (f) handleDocxFile(f);
+  });
+
+  function readOpts() {
+    const codes = document.getElementById('codesInput').value
+      .split(/[,;\s]+/).map(x => x.trim()).filter(Boolean).slice(0, 8);
+    return {
+      codes: codes.length ? codes : ['101', '102', '103', '104'],
+      shuffleOptions: document.getElementById('chkShuffleOpt').checked,
+      shuffleTfSub: document.getElementById('chkShuffleTf').checked,
+      stripHighlights: document.getElementById('chkStripHighlight').checked,
+      stripShortAnswers: document.getElementById('chkStripShort').checked,
+      includeKeyPage: document.getElementById('chkKeyPage').checked
+    };
+  }
+
+  async function handleDocxFile(file) {
+    const status = document.getElementById('parseStatus');
+    if (!/\.docx$/i.test(file.name)) {
+      status.textContent = '⚠ Vui lòng chọn file Microsoft Word định dạng .docx (nếu đang là .doc cũ, hãy mở bằng Word và Save As thành .docx).';
+      return;
+    }
+    status.textContent = `⏳ Đang đọc cấu trúc XML của "${file.name}"...`;
+    try {
+      parsedDoc = await DocxShuffler.parseDocxForShuffle(file);
+      status.innerHTML = `✓ Đã nạp <strong>${ExamStore.escapeHtml(file.name)}</strong> (${Math.round(file.size / 1024)} KB) — tìm thấy ${parsedDoc.counts.mcq} P.I • ${parsedDoc.counts.tf} P.II • ${parsedDoc.counts.short} P.III.`;
+      document.getElementById('reviewCard').classList.remove('hidden');
+      document.getElementById('exportCard').classList.remove('hidden');
+      renderReviewTable();
+      doShuffle();
+    } catch (err) {
+      status.textContent = '✗ Lỗi: ' + err.message;
+      ExamStore.toast(err.message, 'danger', 4500);
+    }
+  }
+
+  function renderReviewTable() {
+    if (!parsedDoc) return;
+    const { mcq, tf, short } = parsedDoc.questions;
+    const all = [
+      ...mcq.map(q => ({ q, pLabel: 'Phần I' })),
+      ...tf.map(q => ({ q, pLabel: 'Phần II' })),
+      ...short.map(q => ({ q, pLabel: 'Phần III' }))
+    ];
+    const missCount = all.filter(({ q }) => {
+      if (q.partType === 'mcq') return !/^[A-D]$/i.test(q.detectedAnswer || '');
+      if (q.partType === 'tf') return (q.tfAnswers || []).some(a => a !== 'True' && a !== 'False');
+      return !String(q.detectedAnswer || '').trim();
+    }).length;
+    const fixedOptCount = mcq.filter(q => !q.canShuffleOpts).length;
+
+    document.getElementById('statStrip').innerHTML = `
+      <div class="tw-stat"><div class="v">${mcq.length}</div><div class="l">Phần I (MCQ)</div></div>
+      <div class="tw-stat"><div class="v">${tf.length}</div><div class="l">Phần II (Đ/S)</div></div>
+      <div class="tw-stat"><div class="v">${short.length}</div><div class="l">Phần III (TLN)</div></div>
+      <div class="tw-stat"><div class="v" style="color:${missCount ? '#d97706' : '#157a50'}">${all.length - missCount}/${all.length}</div><div class="l">Có đáp án gốc</div></div>
+      <div class="tw-stat"><div class="v">${fixedOptCount}</div><div class="l">Câu giữ thứ tự A–D</div></div>
+    `;
+    document.getElementById('missingWarn').textContent = missCount
+      ? `⚠ Còn ${missCount} câu chưa nhận diện được đáp án — bạn có thể điền trực tiếp ở bảng dưới.`
+      : '✓ Đã nhận diện đầy đủ đáp án gốc!';
+
+    const tbody = document.getElementById('qTableBody');
+    tbody.innerHTML = all.map(({ q, pLabel }, idx) => {
+      const val = q.partType === 'tf'
+        ? (q.tfAnswers || []).map(a => a === 'True' ? 'Đ' : a === 'False' ? 'S' : '?').join('')
+        : (q.detectedAnswer || '');
+      const miss = q.partType === 'mcq' ? !/^[A-D]$/i.test(val)
+        : q.partType === 'tf' ? /[^ĐS]/.test(val) || val.length !== 4
+        : !String(val).trim();
+      const ph = q.partType === 'mcq' ? 'A/B/C/D' : q.partType === 'tf' ? 'VD: ĐĐSĐ' : 'VD: 12.5';
+      const noteTxt = q.note || (q.canShuffleOpts ? '✓ Đảo được phương án' : (q.ctxGroupId ? 'Nhóm theo lời dẫn chung' : '—'));
+      return `<tr>
+        <td><span class="badge">${pLabel}</span></td>
+        <td><strong>Câu ${q.partNum}</strong></td>
+        <td style="font-size:12.5px;color:var(--ink-muted)">${ExamStore.escapeHtml(q.snippet || '—')}</td>
+        <td style="text-align:center"><input class="tw-ans-inp ${miss ? 'tw-ans-miss' : ''}" data-idx="${idx}" value="${ExamStore.escapeHtml(val)}" placeholder="${ph}"></td>
+        <td style="font-size:12px;color:var(--ink-subtle)">${ExamStore.escapeHtml(noteTxt)}</td>
+      </tr>`;
+    }).join('');
+
+    tbody.querySelectorAll('.tw-ans-inp').forEach(inp => {
+      inp.addEventListener('change', () => {
+        const { q } = all[Number(inp.dataset.idx)];
+        const raw = inp.value.trim();
+        if (q.partType === 'mcq') {
+          q.detectedAnswer = raw.toUpperCase().replace(/[^A-D]/g, '').slice(0, 1);
+          inp.value = q.detectedAnswer;
+        } else if (q.partType === 'tf') {
+          const chars = raw.toUpperCase().replace(/[^ĐSDTF]/g, '').split('').slice(0, 4);
+          q.tfAnswers = [0, 1, 2, 3].map(i => {
+            const ch = chars[i];
+            if (ch === 'Đ' || ch === 'D' || ch === 'T') return 'True';
+            if (ch === 'S' || ch === 'F') return 'False';
+            return '';
+          });
+          q.detectedAnswer = q.tfAnswers.map(a => a === 'True' ? 'Đ' : a === 'False' ? 'S' : '?').join('');
+          inp.value = q.detectedAnswer;
+        } else {
+          q.detectedAnswer = raw.replace(/,/g, '.');
+          inp.value = q.detectedAnswer;
+        }
+        renderReviewTable();
+        syncCurrentKeysFromEdits();
+      });
+    });
+  }
+
+  // Re-sync edited answers into current shuffled variants WITHOUT re-shuffling order!
+  function syncCurrentKeysFromEdits() {
+    if (!currentVariantSet) return;
+    const LETTERS = ['A', 'B', 'C', 'D'];
+    for (const v of currentVariantSet.variants) {
+      v.plan.mcq.forEach(({ q, optOrder, newNum }) => {
+        const origIdx = LETTERS.indexOf(String(q.detectedAnswer || '').toUpperCase());
+        const newIdx = origIdx >= 0 ? optOrder.indexOf(origIdx) : -1;
+        v.key.mcq[newNum] = newIdx >= 0 ? LETTERS[newIdx] : '';
+      });
+      v.plan.tf.forEach(({ q, subOrder, newNum }) => {
+        v.key.tf[newNum] = subOrder.map(si => q.tfAnswers[si] || '');
+      });
+      v.plan.short.forEach(({ q, newNum }) => {
+        v.key.short[newNum] = String(q.detectedAnswer || '').replace(/,/g, '.');
+      });
+    }
+    renderVariantSummary();
+  }
+
+  function doShuffle() {
+    if (!parsedDoc) return;
+    const opts = readOpts();
+    currentVariantSet = DocxShuffler.buildVariantSet(parsedDoc, opts);
+    ['expCombinedDocxBtn', 'expZipDocxBtn', 'expKeyXlsxBtn', 'expKeyJsonBtn'].forEach(id => {
+      document.getElementById(id).disabled = false;
+    });
+    renderVariantSummary();
+  }
+
+  function renderVariantSummary() {
+    const el = document.getElementById('variantSummary');
+    if (!currentVariantSet) { el.textContent = ''; return; }
+    el.innerHTML = `✓ Sẵn sàng xuất <strong>${currentVariantSet.variants.length} mã đề</strong> (${currentVariantSet.variants.map(v => `<code>${v.code}</code>`).join(', ')}) — giữ nguyên toàn bộ công thức & hình ảnh từ file Word gốc.`;
+  }
+
+  document.getElementById('shuffleBtn').addEventListener('click', () => {
+    doShuffle();
+    ExamStore.toast('✓ Đã xáo trộn bộ mã đề mới!', 'success');
+  });
+
+  document.getElementById('expCombinedDocxBtn').addEventListener('click', async () => {
+    if (!parsedDoc || !currentVariantSet) return;
+    currentVariantSet.options = readOpts();
+    const btn = document.getElementById('expCombinedDocxBtn');
+    btn.disabled = true;
+    try {
+      const blob = await DocxShuffler.exportCombinedDocxBlob(parsedDoc, currentVariantSet);
+      const fname = `4_MaDe_${ExamStore.slugify(parsedDoc.baseTitle)}.docx`;
+      DocxShuffler.downloadBlob(fname, blob);
+      ExamStore.toast(`✓ Đã xuất "${fname}"!`, 'success', 4000);
+    } catch (err) {
+      ExamStore.toast('Lỗi xuất Word gộp: ' + err.message, 'danger', 4500);
+    } finally { btn.disabled = false; }
+  });
+
+  document.getElementById('expZipDocxBtn').addEventListener('click', async () => {
+    if (!parsedDoc || !currentVariantSet) return;
+    currentVariantSet.options = readOpts();
+    const btn = document.getElementById('expZipDocxBtn');
+    btn.disabled = true;
+    try {
+      const blob = await DocxShuffler.exportSeparateVariantsZipBlob(parsedDoc, currentVariantSet);
+      const fname = `4_MaDe_Rieng_${ExamStore.slugify(parsedDoc.baseTitle)}.zip`;
+      DocxShuffler.downloadBlob(fname, blob);
+      ExamStore.toast(`✓ Đã xuất "${fname}"!`, 'success', 4000);
+    } catch (err) {
+      ExamStore.toast('Lỗi xuất ZIP: ' + err.message, 'danger', 4500);
+    } finally { btn.disabled = false; }
+  });
+
+  document.getElementById('expKeyXlsxBtn').addEventListener('click', () => {
+    if (!currentVariantSet) return;
+    const pack = DocxShuffler.toPortableKeyPack(currentVariantSet);
+    const fname = `DapAn_4MaDe_${ExamStore.slugify(parsedDoc.baseTitle)}.xlsx`;
+    OMREngine.exportAnswerKeyExcel(pack, fname);
+    ExamStore.toast(`✓ Đã xuất "${fname}" (nạp thẳng vào Chấm nhanh OMR)!`, 'success', 4000);
+  });
+
+  document.getElementById('expKeyJsonBtn').addEventListener('click', () => {
+    if (!currentVariantSet) return;
+    const pack = DocxShuffler.toPortableKeyPack(currentVariantSet);
+    const jsonStr = JSON.stringify(pack, null, 2);
+    const fname = `dap-an-4-ma-de-${ExamStore.slugify(parsedDoc.baseTitle)}.json`;
+    ExamStore.downloadText(fname, jsonStr, 'application/json;charset=utf-8');
+    ExamStore.toast(`✓ Đã xuất "${fname}" (~${Math.max(1, Math.round(jsonStr.length / 1024))} KB)!`, 'success', 4000);
+  });
+})();
+</script>
+</body>
+</html>

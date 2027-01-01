@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Chấm nhanh bằng điện thoại (OMR)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/styles.css">
+<style>
+  body { background: var(--bg); padding-bottom: 40px; }
+  .m-wrap { max-width: 560px; margin: 0 auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+  .m-card { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 16px; padding: 15px; box-shadow: var(--shadow-sm); }
+  .m-card h2 { margin: 0 0 8px; font-size: 15px; display: flex; align-items: center; gap: 6px; }
+  .m-big-btn { width: 100%; padding: 14px 16px; font-size: 16px; font-weight: 700; border-radius: 12px; }
+  .m-score-hero { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--primary-soft); border: 1px solid color-mix(in srgb, var(--primary) 25%, transparent); border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; }
+  .m-score-num { font-family: var(--font-mono); font-size: 38px; font-weight: 700; color: var(--primary); line-height: 1; }
+  .m-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+  .m-mini { background: var(--bg-inset); border: 1px solid var(--border); border-radius: 9px; padding: 8px; text-align: center; }
+  .m-mini .v { font-family: var(--font-mono); font-size: 16px; font-weight: 700; }
+  .m-mini .l { font-size: 11px; color: var(--ink-muted); }
+  .m-hist-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 13.5px; }
+  .m-hist-row:last-child { border-bottom: none; }
+  .cam-wrap { position: relative; border-radius: 12px; overflow: hidden; background: #000; margin-top: 8px; }
+  .cam-wrap video { width: 100%; display: block; }
+  .cam-guide { position: absolute; inset: 5%; border: 2px dashed rgba(255,255,255,.7); border-radius: 10px; pointer-events: none; }
+  .cam-corner { position: absolute; width: 26px; height: 26px; border: 4px solid #46c08a; pointer-events: none; }
+  .cam-tl { top: 4%; left: 4%; border-right: none; border-bottom: none; }
+  .cam-tr { top: 4%; right: 4%; border-left: none; border-bottom: none; }
+  .cam-bl { bottom: 4%; left: 4%; border-right: none; border-top: none; }
+  .cam-br { bottom: 4%; right: 4%; border-left: none; border-top: none; }
+  .m-preview { width: 100%; border-radius: 8px; border: 1px solid var(--border); margin-top: 8px; background: #fff; }
+</style>
+</head>
+<body>
+
+<header class="topbar" style="padding:10px 14px">
+  <div class="brand">
+    <div class="brand-mark" style="width:32px;height:32px;font-size:15px">C</div>
+    <div class="brand-text">
+      <span class="brand-title" style="font-size:14.5px">Chấm nhanh OMR</span>
+      <span class="brand-sub">Dùng camera điện thoại</span>
+    </div>
+  </div>
+  <div class="topbar-actions" style="display:flex;gap:5px">
+    <a href="tron-de-word.html" class="btn btn-xs">🔀 Trộn Word</a>
+    <a href="admin.html" class="btn btn-xs">⚙ Admin</a>
+    <button id="themeBtn" class="btn btn-xs">🌓</button>
+  </div>
+</header>
+
+<main class="m-wrap">
+  <!-- 1. Load compact answer key (or full variant set) -->
+  <section class="m-card">
+    <h2><span class="badge badge-primary">1</span> Bộ đáp án chấm bài</h2>
+    <div id="setStatus" style="font-size:13px;color:var(--ink-muted);margin-bottom:8px">Chưa nạp đáp án. Chọn file siêu nhẹ <code>dap-an-4-ma-de-*.json</code> hoặc <code>.xlsx</code> (cũng hỗ trợ gói <code>goi-ma-de-*.json</code>).</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button id="loadSetBtn" class="btn btn-sm btn-amber" style="flex:1">📂 Nạp đáp án (.json/.xlsx)</button>
+      <input id="loadSetInput" type="file" accept=".json,.xlsx,.xls,application/json" class="hidden">
+      <button id="loadRosterBtn" class="btn btn-sm" style="flex:1">👥 Danh sách HS (.xlsx)</button>
+      <input id="loadRosterInput" type="file" accept=".xlsx,.xls,.csv" class="hidden">
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+      <button id="dlKeyTplBtn" class="btn btn-xs" style="flex:1">⬇ Mẫu Excel Đáp án</button>
+      <button id="dlRosterTplBtn" class="btn btn-xs" style="flex:1">⬇ Mẫu Excel DS học sinh</button>
+    </div>
+    <div class="field" style="margin-top:9px">
+      <label style="font-size:12px">Mẫu phiếu trả lời</label>
+      <select id="templateSelect" class="select"></select>
+    </div>
+    <div id="rosterInfo" style="font-size:12px;color:var(--ink-subtle);margin-top:6px"></div>
+  </section>
+
+  <!-- 2. Capture with Phone Camera -->
+  <section class="m-card">
+    <h2><span class="badge badge-primary">2</span> Chụp phiếu trả lời</h2>
+    <p style="margin:0 0 10px;font-size:12.5px;color:var(--ink-muted)">Chụp thẳng góc, đủ sáng, lấy trọn <strong>4 ô vuông đen ở 4 góc phiếu</strong>.</p>
+    <input id="camFileInput" type="file" accept="image/*" capture="environment" class="hidden">
+    <button id="snapFileBtn" class="btn btn-primary m-big-btn">📷 Chụp phiếu bằng Camera</button>
+    <div style="display:flex;gap:8px;margin-top:8px">
+      <button id="liveCamBtn" class="btn btn-sm" style="flex:1">🎥 Mở khung ngắm trực tiếp</button>
+      <button id="galleryBtn" class="btn btn-sm" style="flex:1">🖼 Chọn ảnh có sẵn</button>
+      <input id="galleryInput" type="file" accept="image/*" multiple class="hidden">
+    </div>
+
+    <div id="liveCamWrap" class="cam-wrap hidden">
+      <video id="camVideo" autoplay playsinline muted></video>
+      <div class="cam-guide"></div>
+      <div class="cam-corner cam-tl"></div>
+      <div class="cam-corner cam-tr"></div>
+      <div class="cam-corner cam-bl"></div>
+      <div class="cam-corner cam-br"></div>
+      <div style="display:flex;gap:8px;padding:10px;background:#111">
+        <button id="shutterBtn" class="btn btn-success" style="flex:1;font-weight:700">● CHỤP & CHẤM NGAY</button>
+        <button id="stopCamBtn" class="btn btn-sm">Đóng</button>
+      </div>
+    </div>
+    <div id="scanMsg" style="font-size:12.5px;color:var(--ink-muted);margin-top:8px"></div>
+  </section>
+
+  <!-- 3. Latest Graded Result -->
+  <section id="resultCard" class="m-card hidden">
+    <h2><span class="badge badge-success">✓</span> Kết quả vừa chấm</h2>
+    <div class="m-score-hero">
+      <div>
+        <div id="resStudent" style="font-weight:700;font-size:15.5px">—</div>
+        <div id="resMeta" style="font-size:12.5px;color:var(--ink-muted);margin-top:2px">—</div>
+      </div>
+      <div class="m-score-num" id="resScore">0.00</div>
+    </div>
+    <div class="m-grid-3">
+      <div class="m-mini"><div class="v" id="resP1">0</div><div class="l">Phần I</div></div>
+      <div class="m-mini"><div class="v" id="resP2">0</div><div class="l">Phần II</div></div>
+      <div class="m-mini"><div class="v" id="resP3">0</div><div class="l">Phần III</div></div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
+      <div class="field">
+        <label>SBD (sửa nếu quét mờ)</label>
+        <input id="editSbd" class="input textarea-mono" style="padding:6px 8px">
+      </div>
+      <div class="field">
+        <label>Mã đề</label>
+        <input id="editCode" class="input textarea-mono" style="padding:6px 8px">
+      </div>
+    </div>
+    <div id="resWarn" style="font-size:12px;color:var(--amber);margin-bottom:6px"></div>
+    <details>
+      <summary style="cursor:pointer;font-size:12.5px;font-weight:600;color:var(--primary)">👁 Xem ảnh phiếu đã khoanh đáp án</summary>
+      <img id="resImg" class="m-preview" alt="Phiếu chấm">
+    </details>
+  </section>
+
+  <!-- 4. Quick History & Export -->
+  <section class="m-card">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
+      <h2 style="margin:0">📝 Đã chấm (<span id="histCount">0</span>)</h2>
+      <div style="display:flex;gap:5px">
+        <button id="exportXlsxBtn" class="btn btn-xs btn-success" disabled>⬇ Excel & P,D</button>
+        <button id="clearHistBtn" class="btn btn-xs btn-danger">Xóa</button>
+      </div>
+    </div>
+    <div id="histList" style="font-size:13px;color:var(--ink-muted)">Chưa có bài chấm nào.</div>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="assets/library-store.js?v=15"></script>
+<script src="assets/omr-engine.js?v=15"></script>
+<script>
+(function () {
+  'use strict';
+  const OMR_SET_KEY = 'gdpt2018_omr_variant_set_v1';
+  const OMR_TPL_KEY = 'gdpt2018_omr_template';
+  let variantSet = null;
+  let roster = {};
+  let scans = [];
+  let camStream = null;
+
+  ExamStore.applyTheme();
+  document.getElementById('themeBtn').addEventListener('click', () => ExamStore.toggleTheme());
+
+  const tplSel = document.getElementById('templateSelect');
+  if (tplSel && OMREngine.getTemplateList) {
+    tplSel.innerHTML = OMREngine.getTemplateList().map(t => `<option value="${t.id}">${ExamStore.escapeHtml(t.name)}</option>`).join('');
+    try { tplSel.value = localStorage.getItem(OMR_TPL_KEY) || 'auto'; } catch { tplSel.value = 'auto'; }
+    tplSel.addEventListener('change', () => { try { localStorage.setItem(OMR_TPL_KEY, tplSel.value); } catch {} });
+  }
+
+  // Auto-load compact answer key saved in localStorage (if opened on same origin as Admin)
+  try {
+    const raw = localStorage.getItem(OMR_SET_KEY);
+    if (raw) {
+      variantSet = OMREngine.normalizeLoadedGradingSet(JSON.parse(raw));
+      renderSetInfo();
+    }
+  } catch {}
+
+  function renderSetInfo() {
+    const el = document.getElementById('setStatus');
+    if (!variantSet) {
+      el.innerHTML = 'Chưa nạp đáp án. Chọn file <code>dap-an-4-ma-de-*.json</code> hoặc <code>.xlsx</code>.';
+      return;
+    }
+    const c = variantSet.counts || {};
+    el.innerHTML = `✓ Đang dùng: <strong>${ExamStore.escapeHtml(variantSet.baseTitle)}</strong> — Mã đề: ${variantSet.variants.map(v => `<code>${v.code}</code>`).join(', ')} (${c.mcq || 0} P.I • ${c.tf || 0} P.II • ${c.short || 0} P.III)`;
+  }
+
+  document.getElementById('dlKeyTplBtn').addEventListener('click', () => {
+    try {
+      OMREngine.downloadAnswerKeyTemplateExcel();
+      ExamStore.toast('✓ Đã tải "Mau_DapAn_4MaDe.xlsx"!', 'success');
+    } catch (err) { ExamStore.toast(err.message, 'danger'); }
+  });
+  document.getElementById('dlRosterTplBtn').addEventListener('click', () => {
+    try {
+      OMREngine.downloadRosterTemplateExcel();
+      ExamStore.toast('✓ Đã tải "Mau_DanhSachHS.xlsx"!', 'success');
+    } catch (err) { ExamStore.toast(err.message, 'danger'); }
+  });
+
+  document.getElementById('loadSetBtn').addEventListener('click', () => document.getElementById('loadSetInput').click());
+  document.getElementById('loadSetInput').addEventListener('change', async (e) => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    try {
+      const obj = /\.(xlsx|xls)$/i.test(f.name)
+        ? await OMREngine.parseAnswerKeyExcel(f)
+        : OMREngine.normalizeLoadedGradingSet(JSON.parse(await f.text()));
+      variantSet = obj;
+      try { localStorage.setItem(OMR_SET_KEY, JSON.stringify(OMREngine.buildAnswerKeyPack(obj))); } catch {}
+      renderSetInfo();
+      renderAll();
+      ExamStore.toast(`✓ Đã nạp ${obj.isKeyOnly ? 'bộ đáp án' : 'gói đề'} (${obj.variants.length} mã đề)!`, 'success');
+    } catch (err) {
+      ExamStore.toast(err.message, 'danger');
+    }
+  });
+
+  document.getElementById('loadRosterBtn').addEventListener('click', () => document.getElementById('loadRosterInput').click());
+  document.getElementById('loadRosterInput').addEventListener('change', async (e) => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    try {
+      const r = await OMREngine.parseRosterFile(f);
+      roster = r.students;
+      document.getElementById('rosterInfo').textContent = `✓ Đã nạp danh sách ${r.count} học sinh từ "${f.name}".`;
+      renderAll();
+    } catch (err) {
+      ExamStore.toast(err.message, 'danger');
+    }
+  });
+
+  async function gradeCanvas(canvas, label) {
+    if (!variantSet) {
+      ExamStore.toast('Hãy nạp bộ đáp án (.json/.xlsx) ở Bước 1 trước!', 'amber', 3500);
+      return;
+    }
+    const tplId = (document.getElementById('templateSelect') || {}).value || 'auto';
+    const sc = OMREngine.scanOMRCanvas(canvas, variantSet.counts || { mcq: 40, tf: 8, short: 6 }, tplId);
+    sc.fileName = label || 'Camera';
+    scans.push(sc);
+    renderAll();
+    if (navigator.vibrate) try { navigator.vibrate(60); } catch {}
+  }
+
+  async function handleImageFiles(files) {
+    const msg = document.getElementById('scanMsg');
+    for (const f of Array.from(files || [])) {
+      msg.textContent = '⏳ Đang đọc & chấm ảnh...';
+      const dataUrl = await new Promise((resolve, reject) => {
+        const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(f);
+      });
+      const img = new Image();
+      await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; img.src = dataUrl; });
+      const c = document.createElement('canvas');
+      const maxW = 1600;
+      const s = img.width > maxW ? maxW / img.width : 1;
+      c.width = Math.round(img.width * s);
+      c.height = Math.round(img.height * s);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      await gradeCanvas(c, f.name);
+    }
+    msg.textContent = `✓ Đã chấm xong! Tổng cộng ${scans.length} phiếu.`;
+  }
+
+  document.getElementById('snapFileBtn').addEventListener('click', () => document.getElementById('camFileInput').click());
+  document.getElementById('camFileInput').addEventListener('change', (e) => { handleImageFiles(e.target.files); e.target.value = ''; });
+  document.getElementById('galleryBtn').addEventListener('click', () => document.getElementById('galleryInput').click());
+  document.getElementById('galleryInput').addEventListener('change', (e) => { handleImageFiles(e.target.files); e.target.value = ''; });
+
+  // Live viewfinder camera (works on HTTPS / GitHub Pages / localhost)
+  document.getElementById('liveCamBtn').addEventListener('click', async () => {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      ExamStore.toast('Trình duyệt không hỗ trợ mở camera trực tiếp (hãy dùng nút Chụp phiếu bằng Camera ở trên).', 'amber', 4000);
+      return;
+    }
+    try {
+      camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+      document.getElementById('camVideo').srcObject = camStream;
+      document.getElementById('liveCamWrap').classList.remove('hidden');
+    } catch (err) {
+      ExamStore.toast('Không mở được camera trực tiếp (cần HTTPS hoặc cấp quyền). Dùng nút "Chụp phiếu bằng Camera" ở trên!', 'amber', 4500);
+    }
+  });
+  function stopCam() {
+    if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+    document.getElementById('liveCamWrap').classList.add('hidden');
+  }
+  document.getElementById('stopCamBtn').addEventListener('click', stopCam);
+  document.getElementById('shutterBtn').addEventListener('click', async () => {
+    const v = document.getElementById('camVideo');
+    if (!v.videoWidth) return;
+    const c = document.createElement('canvas');
+    c.width = v.videoWidth; c.height = v.videoHeight;
+    c.getContext('2d').drawImage(v, 0, 0);
+    await gradeCanvas(c, 'Live ' + new Date().toLocaleTimeString('vi-VN'));
+    document.getElementById('scanMsg').textContent = '✓ Đã chụp & chấm! Đưa phiếu tiếp theo vào khung.';
+  });
+
+  function renderAll() {
+    const histEl = document.getElementById('histList');
+    const cntEl = document.getElementById('histCount');
+    const expBtn = document.getElementById('exportXlsxBtn');
+    cntEl.textContent = scans.length;
+    expBtn.disabled = !variantSet || !scans.length;
+
+    if (!variantSet || !scans.length) {
+      document.getElementById('resultCard').classList.add('hidden');
+      histEl.innerHTML = 'Chưa có bài chấm nào.';
+      return;
+    }
+    const analysis = OMREngine.gradeAndAnalyze(variantSet, scans, roster);
+    const lastIdx = analysis.studentResults.length - 1;
+    const last = analysis.studentResults[lastIdx];
+
+    document.getElementById('resultCard').classList.remove('hidden');
+    document.getElementById('resStudent').textContent = last.name ? `${last.name} (${last.className || '—'})` : `SBD: ${last.sbd || '?'}`;
+    document.getElementById('resMeta').textContent = `SBD: ${last.sbd || '?'} • Mã đề: ${last.code || '?'} • Mẫu: ${scans[lastIdx].templateName || '?'}`;
+    document.getElementById('resScore').textContent = Number(last.totalScore).toFixed(2);
+    document.getElementById('resP1').textContent = last.scoreP1;
+    document.getElementById('resP2').textContent = last.scoreP2;
+    document.getElementById('resP3').textContent = last.scoreP3;
+    document.getElementById('editSbd').value = scans[lastIdx].sbd || '';
+    document.getElementById('editCode').value = scans[lastIdx].code || '';
+    document.getElementById('resWarn').textContent = last.warnings.length ? '⚠ ' + last.warnings.join('; ') : '';
+    document.getElementById('resImg').src = scans[lastIdx].previewUrl || '';
+
+    document.getElementById('editSbd').onchange = (e) => { scans[lastIdx].sbd = e.target.value.trim(); renderAll(); };
+    document.getElementById('editCode').onchange = (e) => { scans[lastIdx].code = e.target.value.trim(); renderAll(); };
+
+    histEl.innerHTML = analysis.studentResults.slice().reverse().map(r => `
+      <div class="m-hist-row">
+        <div>
+          <strong>${ExamStore.escapeHtml(r.name || ('SBD ' + (r.sbd || '?')))}</strong>
+          <div style="font-size:11.5px;color:var(--ink-subtle)">SBD: ${ExamStore.escapeHtml(r.sbd || '?')} • Mã: ${ExamStore.escapeHtml(r.code || '?')} • P1:${r.scoreP1} P2:${r.scoreP2} P3:${r.scoreP3}</div>
+        </div>
+        <div style="font-family:var(--font-mono);font-size:17px;font-weight:700;color:var(--primary)">${Number(r.totalScore).toFixed(2)}</div>
+      </div>
+    `).join('');
+  }
+
+  document.getElementById('clearHistBtn').addEventListener('click', () => {
+    if (!scans.length || !confirm('Xóa toàn bộ bài vừa chấm?')) return;
+    scans = [];
+    renderAll();
+  });
+  document.getElementById('exportXlsxBtn').addEventListener('click', () => {
+    if (!variantSet || !scans.length) return;
+    const analysis = OMREngine.gradeAndAnalyze(variantSet, scans, roster);
+    OMREngine.exportGradingExcel(variantSet, analysis, `ChamNhanh_PD_${ExamStore.slugify(variantSet.baseTitle)}.xlsx`);
+  });
+})();
+</script>
+</body>
+</html>
