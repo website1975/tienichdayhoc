@@ -24,8 +24,8 @@
   .m-hist-row:last-child { border-bottom: none; }
   .cam-wrap { position: relative; border-radius: 14px; overflow: hidden; background: #000; margin-top: 8px; }
   .cam-stage { position: relative; width: 100%; background: #000; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-  .cam-stage video { width: 100%; max-height: 64vh; display: block; object-fit: contain; }
-  .cam-stage canvas.cam-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .cam-stage video { width: 100%; max-height: 64vh; display: block; object-fit: contain; position: relative; z-index: 1; }
+  .cam-stage canvas.cam-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; transform: translateZ(0); }
   .cam-status-pill { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: rgba(15,23,42,.80); color: #fff; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; max-width: 92%; overflow: hidden; text-overflow: ellipsis; pointer-events: none; backdrop-filter: blur(4px); border: 1px solid rgba(255,255,255,.18); z-index: 3; }
   .cam-status-pill.ok { background: rgba(21,122,80,.92); border-color: #6ee7b7; }
   .cam-status-pill.warn { background: rgba(180,83,9,.90); border-color: #fcd34d; }
@@ -156,8 +156,8 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="assets/library-store.js?v=16"></script>
-<script src="assets/omr-engine.js?v=16"></script>
+<script src="assets/library-store.js?v=17"></script>
+<script src="assets/omr-engine.js?v=17"></script>
 <script>
 (function () {
   'use strict';
@@ -291,23 +291,32 @@
   let lostFrames = 0;
   let torchOn = false;
   let lastLiveDet = null;
-  const STABLE_NEEDED = 3; // consecutive steady frames before auto-snap
+  let audioCtx = null;
+  const STABLE_NEEDED = 2; // snap fast like Azota / TNmaker once all 4 corners lock!
   const workCanvas = document.createElement('canvas');
   const workCtx = workCanvas.getContext('2d', { willReadFrequently: true });
 
-  function playShutterBeep() {
+  function unlockAudio() {
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
-      const ac = new AC();
-      const osc = ac.createOscillator();
-      const g = ac.createGain();
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    } catch {}
+  }
+
+  function playShutterBeep() {
+    try {
+      if (!audioCtx) unlockAudio();
+      if (!audioCtx) return;
+      const osc = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
       osc.type = 'sine';
-      osc.frequency.value = 920;
-      g.gain.setValueAtTime(0.12, ac.currentTime);
-      g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.11);
-      osc.connect(g); g.connect(ac.destination);
-      osc.start(); osc.stop(ac.currentTime + 0.12);
+      osc.frequency.value = 1050;
+      g.gain.setValueAtTime(0.18, audioCtx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.13);
+      osc.connect(g); g.connect(audioCtx.destination);
+      osc.start(); osc.stop(audioCtx.currentTime + 0.14);
     } catch {}
   }
 
@@ -325,65 +334,68 @@
 
   function drawOverlayFrame(det, progressRatio) {
     const v = document.getElementById('camVideo');
+    const stage = document.getElementById('camStage');
     const ov = document.getElementById('camOverlay');
     const vw = v.videoWidth, vh = v.videoHeight;
     if (!vw || !vh) return;
-    const rect = v.getBoundingClientRect();
-    const dw = Math.max(1, Math.round(rect.width));
-    const dh = Math.max(1, Math.round(rect.height));
+    const sRect = stage.getBoundingClientRect();
+    const dw = Math.max(1, Math.round(sRect.width));
+    const dh = Math.max(1, Math.round(sRect.height));
     if (ov.width !== dw || ov.height !== dh) { ov.width = dw; ov.height = dh; }
     const ctx = ov.getContext('2d');
     ctx.clearRect(0, 0, dw, dh);
 
-    // Map video coordinates -> overlay canvas coordinates (exact object-fit: contain box)
+    // Map video pixels -> overlay canvas pixels (exact object-fit: contain box inside stage)
     const vAspect = vw / vh;
     const dAspect = dw / dh;
     let drawW = dw, drawH = dh, offX = 0, offY = 0;
     if (vAspect > dAspect) { drawH = dw / vAspect; offY = (dh - drawH) * 0.5; }
     else { drawW = dh * vAspect; offX = (dw - drawW) * 0.5; }
-    const sx = drawW / workCanvas.width;
-    const sy = drawH / workCanvas.height;
+    const sx = drawW / Math.max(1, workCanvas.width);
+    const sy = drawH / Math.max(1, workCanvas.height);
 
     const toDisp = (p) => ({ x: offX + p.x * sx, y: offY + p.y * sy });
 
+    const drawTargetBox = (dp, color, label) => {
+      const hs = 14;
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 3.5;
+      ctx.fillStyle = color === '#34d399' ? 'rgba(16,185,129,.26)' : 'rgba(251,191,36,.24)';
+      ctx.fillRect(dp.x - hs, dp.y - hs, hs * 2, hs * 2);
+      ctx.strokeRect(dp.x - hs, dp.y - hs, hs * 2, hs * 2);
+      ctx.beginPath();
+      ctx.moveTo(dp.x - 5, dp.y); ctx.lineTo(dp.x + 5, dp.y);
+      ctx.moveTo(dp.x, dp.y - 5); ctx.lineTo(dp.x, dp.y + 5);
+      ctx.stroke();
+      if (label) {
+        ctx.font = 'bold 11px system-ui, sans-serif';
+        ctx.fillStyle = color;
+        ctx.fillText(label, dp.x - 10, dp.y - hs - 5);
+      }
+      ctx.restore();
+    };
+
     if (det && det.foundCorners) {
       const pts = [det.tl, det.tr, det.br, det.bl].map(toDisp);
-      // Dim outside region gently
+      // Translucent emerald fill inside detected moving quad + crisp bright border
       ctx.save();
-      ctx.fillStyle = 'rgba(0,0,0,.32)';
-      ctx.fillRect(0, 0, dw, dh);
-      ctx.globalCompositeOperation = 'destination-out';
       ctx.beginPath();
       ctx.moveTo(pts[0].x, pts[0].y);
       pts.slice(1).forEach(p => ctx.lineTo(p.x, p.y));
       ctx.closePath();
+      ctx.fillStyle = 'rgba(16,185,129,.16)';
       ctx.fill();
-      ctx.restore();
-
-      // Glowing green quad outline
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(pts[0].x, pts[0].y);
-      pts.slice(1).forEach(p => ctx.lineTo(p.x, p.y));
-      ctx.closePath();
-      ctx.strokeStyle = progressRatio >= 1 ? '#10b981' : '#34d399';
+      ctx.strokeStyle = '#34d399';
       ctx.lineWidth = 4;
       ctx.stroke();
-
-      // Highlight the 4 detected black fiducial squares
-      pts.forEach(p => {
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 11, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(16,185,129,.28)';
-        ctx.fill();
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = '#34d399';
-        ctx.stroke();
-      });
       ctx.restore();
+
+      const names = ['TT', 'TP', 'DP', 'DT'];
+      pts.forEach((p, idx) => drawTargetBox(p, '#34d399', names[idx]));
     } else {
       // Draw gentle portrait A4 guide rectangle inside frame
-      const gw = Math.min(drawW * 0.80, drawH * 0.88 * 0.707);
+      const gw = Math.min(drawW * 0.84, drawH * 0.90 * 0.707);
       const gh = gw / 0.707;
       const gx = offX + (drawW - gw) * 0.5;
       const gy = offY + (drawH - gh) * 0.5;
@@ -393,28 +405,23 @@
       ctx.lineWidth = 2;
       ctx.strokeRect(gx, gy, gw, gh);
       ctx.setLineDash([]);
-      // 4 guide corner brackets
-      const bl = 22;
+      const bl = 26;
       ctx.strokeStyle = '#fbbf24';
-      ctx.lineWidth = 4;
+      ctx.lineWidth = 4.5;
       [[gx, gy, 1, 1], [gx + gw, gy, -1, 1], [gx + gw, gy + gh, -1, -1], [gx, gy + gh, 1, -1]].forEach(([x, y, dx, dy]) => {
         ctx.beginPath();
         ctx.moveTo(x + dx * bl, y); ctx.lineTo(x, y); ctx.lineTo(x, y + dy * bl);
         ctx.stroke();
       });
-      // Show any partial corners detected so user knows how to adjust!
+      ctx.restore();
+
+      // Highlight EVERY corner marker found so far with moving yellow target squares!
       if (det && det.partialCorners) {
-        Object.values(det.partialCorners).forEach(pt => {
-          if (!pt) return;
-          const dp = toDisp(pt);
-          ctx.beginPath();
-          ctx.arc(dp.x, dp.y, 8, 0, Math.PI * 2);
-          ctx.strokeStyle = '#fbbf24';
-          ctx.lineWidth = 3;
-          ctx.stroke();
+        const labels = { tl: 'TT', tr: 'TP', br: 'DP', bl: 'DT' };
+        Object.entries(det.partialCorners).forEach(([k, pt]) => {
+          if (pt) drawTargetBox(toDisp(pt), '#fbbf24', labels[k]);
         });
       }
-      ctx.restore();
     }
     document.getElementById('camProgressBar').style.width = `${Math.round(Math.max(0, Math.min(1, progressRatio)) * 100)}%`;
   }
@@ -495,21 +502,32 @@
       prevQuad = null;
       waitedLeave = false;
       drawOverlayFrame(det, 0);
-      if (det.foundCount > 0) setCamPill(`Thấy ${det.foundCount}/4 góc — đưa đủ cả phiếu vào khung`, 'warn');
-      else setCamPill('Đang tìm 4 ô vuông đen ở 4 góc phiếu...', '');
+      const pc = det.partialCorners || {};
+      const miss = [];
+      if (!pc.tl) miss.push('Trên-Trái');
+      if (!pc.tr) miss.push('Trên-Phải');
+      if (!pc.br) miss.push('Dưới-Phải');
+      if (!pc.bl) miss.push('Dưới-Trái');
+      if (det.foundCount === 4) {
+        setCamPill('4/4 góc nhưng phiếu hơi lệch — đặt thẳng góc hơn', 'warn');
+      } else if (det.foundCount > 0) {
+        setCamPill(`${det.foundCount}/4 góc • Thiếu: ${miss.slice(0, 2).join(', ')}`, 'warn');
+      } else {
+        setCamPill(`0/4 góc (Sáng ${Math.round(det.paperBright || 0)}) • Đưa 4 ô vuông đen vào khung`, '');
+      }
       return;
     }
 
-    // Found 4/4 corners! Check focus sharpness & steadiness
-    if (det.sharpness < 8.5) {
+    // Found 4/4 corners! Check focus sharpness (relaxed for real indoor video) & steadiness
+    if (det.sharpness < 4.0) {
       stableFrames = Math.max(0, stableFrames - 1);
       drawOverlayFrame(det, stableFrames / STABLE_NEEDED);
-      setCamPill('Đang lấy nét... giữ chắc tay', 'warn');
+      setCamPill(`Đang lấy nét (nét ${det.sharpness.toFixed(1)})... giữ yên`, 'warn');
       return;
     }
 
     const shift = quadMaxShift(det, prevQuad, ww);
-    if (shift < 0.042) stableFrames++;
+    if (shift < 0.055) stableFrames++;
     else stableFrames = 1;
     prevQuad = det;
 
@@ -534,6 +552,7 @@
   }
 
   document.getElementById('liveCamBtn').addEventListener('click', async () => {
+    unlockAudio();
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       ExamStore.toast('Trình duyệt không hỗ trợ mở camera trực tiếp (hãy dùng nút Chụp phiếu bằng Camera ở trên).', 'amber', 4000);
       return;
