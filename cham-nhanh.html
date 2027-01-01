@@ -156,8 +156,8 @@
 </main>
 
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-<script src="assets/library-store.js?v=17"></script>
-<script src="assets/omr-engine.js?v=17"></script>
+<script src="assets/library-store.js?v=19"></script>
+<script src="assets/omr-engine.js?v=19"></script>
 <script>
 (function () {
   'use strict';
@@ -292,7 +292,9 @@
   let torchOn = false;
   let lastLiveDet = null;
   let audioCtx = null;
-  const STABLE_NEEDED = 2; // snap fast like Azota / TNmaker once all 4 corners lock!
+  let smoothedQuad = null;
+  const STABLE_NEEDED = 4; // require ~0.55s steady hold on 4 TRUE squares before auto-capture!
+  const COOLDOWN_MS = 4000; // hard lockout so it NEVER beeps continuously on the same sheet
   const workCanvas = document.createElement('canvas');
   const workCtx = workCanvas.getContext('2d', { willReadFrequently: true });
 
@@ -377,7 +379,17 @@
     };
 
     if (det && det.foundCorners) {
-      const pts = [det.tl, det.tr, det.br, det.bl].map(toDisp);
+      // Smooth displayed quad with EMA so tracking glides steadily without jumping!
+      if (!smoothedQuad) {
+        smoothedQuad = { tl: { ...det.tl }, tr: { ...det.tr }, br: { ...det.br }, bl: { ...det.bl } };
+      } else {
+        const a = 0.48;
+        ['tl', 'tr', 'br', 'bl'].forEach(k => {
+          smoothedQuad[k].x = smoothedQuad[k].x * (1 - a) + det[k].x * a;
+          smoothedQuad[k].y = smoothedQuad[k].y * (1 - a) + det[k].y * a;
+        });
+      }
+      const pts = [smoothedQuad.tl, smoothedQuad.tr, smoothedQuad.br, smoothedQuad.bl].map(toDisp);
       // Translucent emerald fill inside detected moving quad + crisp bright border
       ctx.save();
       ctx.beginPath();
@@ -394,6 +406,7 @@
       const names = ['TT', 'TP', 'DP', 'DT'];
       pts.forEach((p, idx) => drawTargetBox(p, '#34d399', names[idx]));
     } else {
+      smoothedQuad = null;
       // Draw gentle portrait A4 guide rectangle inside frame
       const gw = Math.min(drawW * 0.84, drawH * 0.90 * 0.707);
       const gh = gw / 0.707;
@@ -491,7 +504,12 @@
     if (now < cooldownUntil) {
       if (!det.foundCorners) lostFrames++;
       else lostFrames = 0;
-      if (lostFrames >= 2) { cooldownUntil = 0; waitedLeave = false; lostFrames = 0; }
+      // Only unlock early if user GENUINELY pulled the sheet away (~1.1s absent), never on a flicker!
+      if (lostFrames >= 8) { cooldownUntil = 0; waitedLeave = false; lostFrames = 0; }
+      else {
+        const leftSec = Math.ceil((cooldownUntil - now) / 1000);
+        setCamPill(`✓ Đã chấm xong — rút phiếu ra (mở lại sau ${leftSec}s)`, 'ok');
+      }
       drawOverlayFrame(det, 0);
       return;
     }
@@ -500,6 +518,7 @@
     if (!det.foundCorners) {
       stableFrames = 0;
       prevQuad = null;
+      lastLiveDet = null;
       waitedLeave = false;
       drawOverlayFrame(det, 0);
       const pc = det.partialCorners || {};
@@ -509,31 +528,31 @@
       if (!pc.br) miss.push('Dưới-Phải');
       if (!pc.bl) miss.push('Dưới-Trái');
       if (det.foundCount === 4) {
-        setCamPill('4/4 góc nhưng phiếu hơi lệch — đặt thẳng góc hơn', 'warn');
+        setCamPill('4/4 ô vuông nhưng phiếu hơi lệch — đặt thẳng góc hơn', 'warn');
       } else if (det.foundCount > 0) {
-        setCamPill(`${det.foundCount}/4 góc • Thiếu: ${miss.slice(0, 2).join(', ')}`, 'warn');
+        setCamPill(`${det.foundCount}/4 ô vuông • Thiếu: ${miss.slice(0, 2).join(', ')}`, 'warn');
       } else {
-        setCamPill(`0/4 góc (Sáng ${Math.round(det.paperBright || 0)}) • Đưa 4 ô vuông đen vào khung`, '');
+        setCamPill(`0/4 ô vuông (Sáng ${Math.round(det.paperBright || 0)}) • Đưa 4 ô vuông đen vào khung`, '');
       }
       return;
     }
 
-    // Found 4/4 corners! Check focus sharpness (relaxed for real indoor video) & steadiness
-    if (det.sharpness < 4.0) {
-      stableFrames = Math.max(0, stableFrames - 1);
-      drawOverlayFrame(det, stableFrames / STABLE_NEEDED);
+    // Found 4/4 TRUE black squares! Check sharpness & steady hold before auto-capture
+    if (det.sharpness < 5.0) {
+      stableFrames = 0;
+      drawOverlayFrame(det, 0);
       setCamPill(`Đang lấy nét (nét ${det.sharpness.toFixed(1)})... giữ yên`, 'warn');
       return;
     }
 
     const shift = quadMaxShift(det, prevQuad, ww);
-    if (shift < 0.055) stableFrames++;
+    if (shift < 0.028) stableFrames++;
     else stableFrames = 1;
     prevQuad = det;
 
     if (!autoOn) {
       drawOverlayFrame(det, 1);
-      setCamPill('✓ Bắt đủ 4 góc — bấm CHỤP NGAY', 'ok');
+      setCamPill('✓ Bắt đủ 4 ô vuông — bấm CHỤP NGAY', 'ok');
       return;
     }
 
@@ -542,12 +561,12 @@
     if (stableFrames >= STABLE_NEEDED) {
       stableFrames = 0;
       prevQuad = null;
-      cooldownUntil = now + 2800;
+      cooldownUntil = now + COOLDOWN_MS;
       lostFrames = 0;
       waitedLeave = true;
       captureAndGradeFromVideo(det);
     } else {
-      setCamPill(`✓ Bắt đủ 4 góc — giữ yên (${stableFrames}/${STABLE_NEEDED})`, 'ok');
+      setCamPill(`✓ Khóa 4 ô vuông — giữ yên (${stableFrames}/${STABLE_NEEDED})`, 'ok');
     }
   }
 
@@ -584,7 +603,7 @@
         torchOn = false;
       }
 
-      stableFrames = 0; prevQuad = null; cooldownUntil = 0; lastLiveDet = null;
+      stableFrames = 0; prevQuad = null; smoothedQuad = null; cooldownUntil = 0; lastLiveDet = null;
       document.getElementById('liveCamWrap').classList.remove('hidden');
       setCamPill('Đang tìm 4 ô vuông đen ở 4 góc phiếu...', '');
       liveLoopId = requestAnimationFrame(liveTick);
@@ -617,6 +636,7 @@
   function stopCam() {
     if (liveLoopId) { cancelAnimationFrame(liveLoopId); liveLoopId = null; }
     if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+    smoothedQuad = null; prevQuad = null; lastLiveDet = null; stableFrames = 0;
     torchOn = false;
     document.getElementById('torchBtn').classList.add('hidden');
     document.getElementById('camProgressBar').style.width = '0%';
