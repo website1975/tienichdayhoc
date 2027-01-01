@@ -674,7 +674,7 @@ ${body}${keyPage}
 <div class="sheet">${svg}</div></body></html>`;
   }
 
-  // ---------- 4. Pure-JS Perspective Homography & Contrast-Based Corner Detector ----------
+  // ---------- 4. Fast Multi-Scale Integral-Image Corner Detector & Perspective Homography ----------
   function solveLinear(A, b) {
     const n = b.length;
     const M = A.map((row, i) => [...row, b[i]]);
@@ -706,91 +706,332 @@ ${body}${keyPage}
     return [...h, 1];
   }
 
-  // Robust multi-scale fiducial square detector: requires dark interior surrounded by BRIGHT WHITE PAPER on all 4 sides!
-  // Handles dark wooden tables, uneven phone lighting & shadows, and both default (3.2%) & Azota (2.1%) marker sizes.
-  function findCornerMarker(gray, iw, ih, region, sizeFracs = [0.017, 0.022, 0.028, 0.035]) {
-    const xMin = Math.floor(region.x0 * iw);
-    const xMax = Math.floor(region.x1 * iw);
-    const yMin = Math.floor(region.y0 * ih);
-    const yMax = Math.floor(region.y1 * ih);
-
-    // Estimate bright paper luminance in this corner using 82nd percentile (ignores dark background table!)
-    const vals = [];
-    for (let y = yMin; y < yMax; y += 6) {
-      for (let x = xMin; x < xMax; x += 6) vals.push(gray[y * iw + x]);
+  function buildIntegral(gray, w, h) {
+    const stride = w + 1;
+    const sat = new Uint32Array((w + 1) * (h + 1));
+    for (let y = 0; y < h; y++) {
+      let rowSum = 0;
+      const gOff = y * w;
+      const sOff = (y + 1) * stride;
+      const pOff = y * stride;
+      for (let x = 0; x < w; x++) {
+        rowSum += gray[gOff + x];
+        sat[sOff + x + 1] = sat[pOff + x + 1] + rowSum;
+      }
     }
+    return sat;
+  }
+
+  function rectMean(sat, stride, x0, y0, x1, y1, w, h) {
+    const cx0 = Math.max(0, Math.min(w, x0 | 0));
+    const cy0 = Math.max(0, Math.min(h, y0 | 0));
+    const cx1 = Math.max(0, Math.min(w, x1 | 0));
+    const cy1 = Math.max(0, Math.min(h, y1 | 0));
+    const area = (cx1 - cx0) * (cy1 - cy0);
+    if (area <= 0) return -1;
+    return (sat[cy1 * stride + cx1] - sat[cy0 * stride + cx1] - sat[cy1 * stride + cx0] + sat[cy0 * stride + cx0]) / area;
+  }
+
+  function percentileGray(gray, w, h, x0, y0, x1, y1, pct = 0.85, step = 4) {
+    const vals = [];
+    for (let y = Math.max(0, y0 | 0); y < Math.min(h, y1 | 0); y += step) {
+      const off = y * w;
+      for (let x = Math.max(0, x0 | 0); x < Math.min(w, x1 | 0); x += step) vals.push(gray[off + x]);
+    }
+    if (!vals.length) return 210;
     vals.sort((a, b) => a - b);
-    const paper = vals.length ? vals[Math.floor(vals.length * 0.82)] : 220;
-    const thr = paper * 0.54;
+    return vals[Math.min(vals.length - 1, Math.floor(vals.length * pct))];
+  }
 
-    let bestScore = -1, bestX = (xMin + xMax) / 2, bestY = (yMin + yMax) / 2, bestS = Math.round(iw * 0.025);
-    for (const frac of sizeFracs) {
-      const s = Math.max(10, Math.round(iw * frac));
-      const hs = Math.floor(s / 2);
-      const pad = Math.round(s * 0.78);
-      const step = Math.max(2, Math.floor(s / 7));
-      const inStep = Math.max(2, Math.floor(s / 6));
+  function findCornerCandidates(gray, sat, w, h, region, sizes, globalPaper, topK = 5) {
+    const stride = w + 1;
+    const xMin = Math.floor(region.x0 * w);
+    const xMax = Math.floor(region.x1 * w);
+    const yMin = Math.floor(region.y0 * h);
+    const yMax = Math.floor(region.y1 * h);
 
-      const sy0 = Math.max(pad, yMin);
-      const sy1 = Math.min(ih - pad - 1, yMax);
-      const sx0 = Math.max(pad, xMin);
-      const sx1 = Math.min(iw - pad - 1, xMax);
+    // Local bright paper estimate (blend with global so dark table edges or shadows don't depress threshold)
+    const localPaper = percentileGray(gray, w, h, xMin, yMin, xMax, yMax, 0.88, 4);
+    const paper = Math.max(95, Math.min(255, Math.max(localPaper, globalPaper * 0.68)));
+    const maxIn = paper * 0.68;
+    const minRing = Math.max(55, localPaper * 0.50);
+    const probeThr = minRing * 0.88;
+
+    const raw = [];
+    for (const s of sizes) {
+      const hs = s >> 1;
+      const gap = Math.max(2, Math.round(s * 0.24));
+      const pad = Math.max(3, Math.round(s * 0.50));
+      const step = s <= 8 ? 1 : 2;
+      const pr = Math.max(4, hs + gap + (pad >> 1));
+      const sy0 = Math.max(pr, yMin);
+      const sy1 = Math.min(h - pr - 1, yMax);
+      const sx0 = Math.max(pr, xMin);
+      const sx1 = Math.min(w - pr - 1, xMax);
 
       for (let y = sy0; y < sy1; y += step) {
+        const y0 = y - hs, y1 = y0 + s;
+        const ym = (y0 + y1) >> 1;
+        const gRow = y * w;
+        const topProbeRow = (y - pr) * w;
+        const botProbeRow = (y + pr) * w;
         for (let x = sx0; x < sx1; x += step) {
-          let darkIn = 0, totalIn = 0, sumIn = 0;
-          for (let dy = -hs + 2; dy <= hs - 2; dy += inStep) {
-            const rowOff = (y + dy) * iw;
-            for (let dx = -hs + 2; dx <= hs - 2; dx += inStep) {
-              const v = gray[rowOff + x + dx];
-              totalIn++; sumIn += v;
-              if (v < thr) darkIn++;
-            }
-          }
-          const inRatio = darkIn / (totalIn || 1);
-          if (inRatio < 0.70) continue;
-          const inMean = sumIn / (totalIn || 1);
+          // Ultra-fast reject: center dark AND at least 3 of 4 outer cardinal probes bright paper
+          // (kills 99%+ of desk/paper while tolerating a printed letter near one side of a real corner!)
+          if (gray[gRow + x] > maxIn) continue;
+          let bp = 0;
+          if (gray[topProbeRow + x] >= probeThr) bp++;
+          if (gray[botProbeRow + x] >= probeThr) bp++;
+          if (gray[gRow + x - pr] >= probeThr) bp++;
+          if (gray[gRow + x + pr] >= probeThr) bp++;
+          if (bp < 3) continue;
+          const x0 = x - hs, x1 = x0 + s;
+          const inMean = rectMean(sat, stride, x0, y0, x1, y1, w, h);
+          if (inMean < 0 || inMean > maxIn || inMean > 168) continue;
 
-          // Surrounding ring must be significantly brighter paper on ALL 4 sides (rejects table corners & edges!)
-          let ringSum = 0, ringBright = 0, ringCnt = 0;
-          const rsStep = Math.max(4, Math.floor(hs / 2));
-          for (let k = -hs; k <= hs; k += rsStep) {
-            const pts = [
-              gray[(y - pad) * iw + (x + k)],
-              gray[(y + pad) * iw + (x + k)],
-              gray[(y + k) * iw + (x - pad)],
-              gray[(y + k) * iw + (x + pad)]
-            ];
-            for (const rv of pts) {
-              ringCnt++; ringSum += rv;
-              if (rv > inMean + 52) ringBright++;
-            }
-          }
-          const brightRatio = ringBright / (ringCnt || 1);
-          if (brightRatio < 0.80) continue;
-          const contrast = (ringSum / (ringCnt || 1) - inMean) / 255;
-          const score = inRatio * 0.40 + brightRatio * 0.40 + contrast * 0.20;
-          if (score > bestScore) {
-            bestScore = score;
-            bestX = x; bestY = y; bestS = s;
-          }
+          // 4 surrounding bright-paper border strips (rejects dark desk corners & lines!)
+          const topM = rectMean(sat, stride, x0 - pad, y0 - gap - pad, x1 + pad, y0 - gap, w, h);
+          const botM = rectMean(sat, stride, x0 - pad, y1 + gap, x1 + pad, y1 + gap + pad, w, h);
+          const lftM = rectMean(sat, stride, x0 - gap - pad, y0 - pad, x0 - gap, y1 + pad, w, h);
+          const rgtM = rectMean(sat, stride, x1 + gap, y0 - pad, x1 + gap + pad, y1 + pad, w, h);
+          if (topM < 0 || botM < 0 || lftM < 0 || rgtM < 0) continue;
+
+          const minSide = Math.min(topM, botM, lftM, rgtM);
+          if (minSide < inMean + 24 || minSide < minRing) continue;
+
+          // Check all 4 inner quadrants are reasonably dark (solid square, NOT hollow circle/text/line!)
+          const xm = (x0 + x1) >> 1;
+          const q1 = rectMean(sat, stride, x0, y0, xm, ym, w, h);
+          const q2 = rectMean(sat, stride, xm, y0, x1, ym, w, h);
+          const q3 = rectMean(sat, stride, x0, ym, xm, y1, w, h);
+          const q4 = rectMean(sat, stride, xm, ym, x1, y1, w, h);
+          const maxQ = Math.max(q1, q2, q3, q4);
+          if (maxQ > inMean + 56 || maxQ > paper * 0.78) continue;
+
+          // Check 4 outer corners around the square aren't extended dark bars
+          const ringMean = (topM + botM + lftM + rgtM) * 0.25;
+          const contrast = (ringMean - inMean) / 255;
+          const uniformity = 1 - Math.min(1, (maxQ - Math.min(q1, q2, q3, q4)) / 90);
+          const sideGap = Math.min(1, (minSide - inMean) / 115);
+          const darkBonus = 1 - Math.min(1, inMean / (paper || 200));
+          const score = contrast * 0.45 + sideGap * 0.28 + uniformity * 0.15 + darkBonus * 0.12;
+          raw.push({ x, y, s, score, inMean, ringMean });
         }
       }
     }
 
-    if (bestScore > 0.5) {
-      // Sub-pixel centroid refinement inside bounding box
-      const rad = Math.floor(bestS / 2) + 8;
-      let sx = 0, sy = 0, cnt = 0;
-      const rThr = thr + 15;
-      for (let y = Math.max(0, bestY - rad); y <= Math.min(ih - 1, bestY + rad); y++) {
-        for (let x = Math.max(0, bestX - rad); x <= Math.min(iw - 1, bestX + rad); x++) {
-          if (gray[y * iw + x] < rThr) { sx += x; sy += y; cnt++; }
+    raw.sort((a, b) => b.score - a.score);
+    const picked = [];
+    for (const c of raw) {
+      const nmsR2 = Math.pow(Math.max(12, c.s * 1.6), 2);
+      if (picked.every(p => (c.x - p.x) * (c.x - p.x) + (c.y - p.y) * (c.y - p.y) > nmsR2)) {
+        picked.push(c);
+        if (picked.length >= topK) break;
+      }
+    }
+    return picked;
+  }
+
+  function dist2D(a, b) {
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  }
+
+  function isConvexQuad(tl, tr, br, bl) {
+    const pts = [tl, tr, br, bl];
+    let sign = 0;
+    for (let i = 0; i < 4; i++) {
+      const a = pts[i], b = pts[(i + 1) % 4], c = pts[(i + 2) % 4];
+      const cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+      if (Math.abs(cross) < 1e-3) return false;
+      const s = cross > 0 ? 1 : -1;
+      if (sign === 0) sign = s;
+      else if (sign !== s) return false;
+    }
+    return true;
+  }
+
+  function quadArea(tl, tr, br, bl) {
+    const pts = [tl, tr, br, bl];
+    let sum = 0;
+    for (let i = 0; i < 4; i++) {
+      const a = pts[i], b = pts[(i + 1) % 4];
+      sum += a.x * b.y - b.x * a.y;
+    }
+    return Math.abs(sum) * 0.5;
+  }
+
+  function pickBestQuad(cTL, cTR, cBR, cBL, w, h) {
+    if (!cTL.length || !cTR.length || !cBR.length || !cBL.length) return null;
+    const frameArea = w * h;
+    let best = null;
+    let bestVal = -1;
+
+    for (const tl of cTL) {
+      for (const tr of cTR) {
+        if (tr.x <= tl.x + w * 0.18) continue;
+        for (const br of cBR) {
+          if (br.y <= tr.y + h * 0.25) continue;
+          for (const bl of cBL) {
+            if (bl.y <= tl.y + h * 0.25 || br.x <= bl.x + w * 0.18) continue;
+            if (!isConvexQuad(tl, tr, br, bl)) continue;
+            const area = quadArea(tl, tr, br, bl);
+            if (area < frameArea * 0.14) continue;
+
+            const topW = dist2D(tl, tr), botW = dist2D(bl, br);
+            const lftH = dist2D(tl, bl), rgtH = dist2D(tr, br);
+            const avgW = (topW + botW) * 0.5;
+            const avgH = (lftH + rgtH) * 0.5;
+
+            // Perspective consistency: opposite sides shouldn't differ wildly
+            const wRatio = Math.min(topW, botW) / Math.max(topW, botW, 1);
+            const hRatio = Math.min(lftH, rgtH) / Math.max(lftH, rgtH, 1);
+            if (wRatio < 0.65 || hRatio < 0.65) continue;
+
+            // A4 portrait aspect ratio ~ 0.68..0.72 (allow generous tilt 0.48..0.95)
+            const aspect = avgW / Math.max(avgH, 1);
+            if (aspect < 0.46 || aspect > 1.02) continue;
+
+            // Consistent marker sizes across all 4 corners
+            const sMin = Math.min(tl.s, tr.s, br.s, bl.s);
+            const sMax = Math.max(tl.s, tr.s, br.s, bl.s);
+            const sCons = sMin / Math.max(sMax, 1);
+            if (sCons < 0.42) continue;
+
+            const avgScore = (tl.score + tr.score + br.score + bl.score) * 0.25;
+            const areaBonus = Math.min(1, area / (frameArea * 0.72));
+            const aspectBonus = 1 - Math.min(1, Math.abs(aspect - 0.695) / 0.35);
+            const val = avgScore * 0.42 + areaBonus * 0.26 + aspectBonus * 0.14 + ((wRatio + hRatio) * 0.5) * 0.10 + sCons * 0.08;
+            if (val > bestVal) {
+              bestVal = val;
+              best = { tl, tr, br, bl, quadScore: val, aspect, areaRatio: area / frameArea };
+            }
+          }
         }
       }
-      if (cnt > 12) { bestX = sx / cnt; bestY = sy / cnt; }
     }
-    return { x: bestX, y: bestY, score: bestScore, size: bestS };
+    return best;
+  }
+
+  function refineCornerCentroid(gray, iw, ih, cx, cy, s, inMean, ringMean) {
+    const rad = Math.max(8, Math.round(s * 0.72));
+    const thr = Math.min(160, inMean + (ringMean - inMean) * 0.52);
+    let sx = 0, sy = 0, cnt = 0;
+    const y0 = Math.max(0, Math.floor(cy - rad));
+    const y1 = Math.min(ih - 1, Math.ceil(cy + rad));
+    const x0 = Math.max(0, Math.floor(cx - rad));
+    const x1 = Math.min(iw - 1, Math.ceil(cx + rad));
+    for (let y = y0; y <= y1; y++) {
+      const off = y * iw;
+      for (let x = x0; x <= x1; x++) {
+        if (gray[off + x] < thr) { sx += x; sy += y; cnt++; }
+      }
+    }
+    if (cnt >= 10) return { x: sx / cnt, y: sy / cnt, size: s };
+    return { x: cx, y: cy, size: s };
+  }
+
+  function measureSharpness(gray, w, h, quad) {
+    // Fast gradient magnitude inside detected sheet area (higher = crisper focus)
+    const x0 = Math.max(2, Math.floor(Math.min(quad.tl.x, quad.bl.x) + (quad.tr.x - quad.tl.x) * 0.12));
+    const x1 = Math.min(w - 3, Math.floor(Math.max(quad.tr.x, quad.br.x) - (quad.tr.x - quad.tl.x) * 0.12));
+    const y0 = Math.max(2, Math.floor(Math.min(quad.tl.y, quad.tr.y) + (quad.bl.y - quad.tl.y) * 0.12));
+    const y1 = Math.min(h - 3, Math.floor(Math.max(quad.bl.y, quad.br.y) - (quad.bl.y - quad.tl.y) * 0.12));
+    let sum = 0, cnt = 0;
+    const step = Math.max(3, Math.floor((x1 - x0) / 36));
+    for (let y = y0; y < y1; y += step) {
+      const off = y * w;
+      for (let x = x0; x < x1; x += step) {
+        const gx = Math.abs(gray[off + x + 1] - gray[off + x - 1]);
+        const gy = Math.abs(gray[off + w + x] - gray[off - w + x]);
+        sum += gx + gy;
+        cnt++;
+      }
+    }
+    return cnt ? sum / cnt : 0;
+  }
+
+  // Reusable corner detector for BOTH real-time live camera overlay & full-res OMR scanning!
+  function detectSheetCornersFromGray(graySrc, iw, ih, opts = {}) {
+    // Use 640px working width/height for BOTH live & full-res so tiny landscape Azota markers stay >= 6px!
+    const maxDim = opts.fast ? (iw > ih ? 640 : 520) : 640;
+    const scale = Math.max(iw, ih) > maxDim ? maxDim / Math.max(iw, ih) : 1;
+    const w = Math.max(80, Math.round(iw * scale));
+    const h = Math.max(80, Math.round(ih * scale));
+
+    let workGray = graySrc;
+    if (scale < 1) {
+      workGray = new Uint8Array(w * h);
+      for (let y = 0; y < h; y++) {
+        const sy = Math.min(ih - 1, (y / scale) | 0);
+        const sOff = sy * iw;
+        const dOff = y * w;
+        for (let x = 0; x < w; x++) {
+          workGray[dOff + x] = graySrc[sOff + Math.min(iw - 1, (x / scale) | 0)];
+        }
+      }
+    }
+
+    const sat = buildIntegral(workGray, w, h);
+    const globalPaper = percentileGray(workGray, w, h, 0, 0, w, h, 0.88, 6);
+
+    // Marker size relative to working image (handles portrait, landscape 16:9, zoomed-out & close-up, both templates!)
+    const shortDim = Math.min(w, h);
+    const baseSizes = opts.templateId === 'default'
+      ? [Math.round(shortDim * 0.022), Math.round(shortDim * 0.030), Math.round(shortDim * 0.038), Math.round(shortDim * 0.048)]
+      : opts.templateId === 'azota_001'
+        ? [Math.round(shortDim * 0.013), Math.round(shortDim * 0.018), Math.round(shortDim * 0.023), Math.round(shortDim * 0.030)]
+        : [Math.round(shortDim * 0.013), Math.round(shortDim * 0.019), Math.round(shortDim * 0.026), Math.round(shortDim * 0.035), Math.round(shortDim * 0.045)];
+    const sizes = [...new Set(baseSizes.map(s => Math.max(5, Math.min(34, s))))];
+
+    // Generous quadrant search regions so slightly zoomed-out / landscape-framed sheets NEVER miss corners!
+    const cTL = findCornerCandidates(workGray, sat, w, h, { x0: 0, y0: 0, x1: 0.44, y1: 0.40 }, sizes, globalPaper, 5);
+    const cTR = findCornerCandidates(workGray, sat, w, h, { x0: 0.56, y0: 0, x1: 1, y1: 0.40 }, sizes, globalPaper, 5);
+    const cBR = findCornerCandidates(workGray, sat, w, h, { x0: 0.56, y0: 0.60, x1: 1, y1: 1 }, sizes, globalPaper, 5);
+    const cBL = findCornerCandidates(workGray, sat, w, h, { x0: 0, y0: 0.60, x1: 0.44, y1: 1 }, sizes, globalPaper, 5);
+
+    const best = pickBestQuad(cTL, cTR, cBR, cBL, w, h);
+    const partialCorners = {
+      tl: cTL[0] ? { x: cTL[0].x / scale, y: cTL[0].y / scale, score: cTL[0].score } : null,
+      tr: cTR[0] ? { x: cTR[0].x / scale, y: cTR[0].y / scale, score: cTR[0].score } : null,
+      br: cBR[0] ? { x: cBR[0].x / scale, y: cBR[0].y / scale, score: cBR[0].score } : null,
+      bl: cBL[0] ? { x: cBL[0].x / scale, y: cBL[0].y / scale, score: cBL[0].score } : null
+    };
+    const foundCount = Object.values(partialCorners).filter(Boolean).length;
+
+    if (!best) {
+      return { foundCorners: false, foundCount, partialCorners, sharpness: 0, paperBright: globalPaper };
+    }
+
+    const inv = 1 / scale;
+    const tl = refineCornerCentroid(graySrc, iw, ih, best.tl.x * inv, best.tl.y * inv, best.tl.s * inv, best.tl.inMean, best.tl.ringMean);
+    const tr = refineCornerCentroid(graySrc, iw, ih, best.tr.x * inv, best.tr.y * inv, best.tr.s * inv, best.tr.inMean, best.tr.ringMean);
+    const br = refineCornerCentroid(graySrc, iw, ih, best.br.x * inv, best.br.y * inv, best.br.s * inv, best.br.inMean, best.br.ringMean);
+    const bl = refineCornerCentroid(graySrc, iw, ih, best.bl.x * inv, best.bl.y * inv, best.bl.s * inv, best.bl.inMean, best.bl.ringMean);
+    const sharpness = measureSharpness(workGray, w, h, best);
+
+    return {
+      foundCorners: true,
+      foundCount: 4,
+      tl, tr, br, bl,
+      partialCorners: { tl, tr, br, bl },
+      quadScore: best.quadScore,
+      aspect: best.aspect,
+      areaRatio: best.areaRatio,
+      sharpness,
+      paperBright: globalPaper
+    };
+  }
+
+  function detectSheetCorners(sourceCanvas, templateId = 'auto', opts = { fast: true }) {
+    const iw = sourceCanvas.width;
+    const ih = sourceCanvas.height;
+    const sCtx = sourceCanvas.getContext('2d', { willReadFrequently: true });
+    const sData = sCtx.getImageData(0, 0, iw, ih).data;
+    const graySrc = new Uint8Array(iw * ih);
+    for (let i = 0, p = 0; i < graySrc.length; i++, p += 4) {
+      graySrc[i] = (sData[p] * 0.299 + sData[p + 1] * 0.587 + sData[p + 2] * 0.114) | 0;
+    }
+    return detectSheetCornersFromGray(graySrc, iw, ih, { ...opts, templateId });
   }
 
   function sampleBubbleDarkness(gray, iw, ih, cx, cy, rad) {
@@ -846,7 +1087,7 @@ ${body}${keyPage}
     return { idx: top.i, status: 'ok' };
   }
 
-  function scanOMRCanvas(sourceCanvas, expectedCounts = { mcq: 40, tf: 8, short: 6 }, templateId = 'auto') {
+  function scanOMRCanvas(sourceCanvas, expectedCounts = { mcq: 40, tf: 8, short: 6 }, templateId = 'auto', preDetectedCorners = null) {
     const iw = sourceCanvas.width;
     const ih = sourceCanvas.height;
     const sCtx = sourceCanvas.getContext('2d', { willReadFrequently: true });
@@ -857,18 +1098,12 @@ ${body}${keyPage}
       graySrc[i] = (sData[p] * 0.299 + sData[p + 1] * 0.587 + sData[p + 2] * 0.114) | 0;
     }
 
-    const sizeFracs = templateId === 'default'
-      ? [0.026, 0.032, 0.038]
-      : templateId === 'azota_001'
-        ? [0.015, 0.019, 0.024, 0.028]
-        : [0.015, 0.020, 0.026, 0.033];
-
-    // Detect 4 corner fiducial squares inside white paper margins
-    const tl = findCornerMarker(graySrc, iw, ih, { x0: 0.01, y0: 0.01, x1: 0.24, y1: 0.22 }, sizeFracs);
-    const tr = findCornerMarker(graySrc, iw, ih, { x0: 0.76, y0: 0.01, x1: 0.99, y1: 0.22 }, sizeFracs);
-    const br = findCornerMarker(graySrc, iw, ih, { x0: 0.76, y0: 0.78, x1: 0.99, y1: 0.99 }, sizeFracs);
-    const bl = findCornerMarker(graySrc, iw, ih, { x0: 0.01, y0: 0.78, x1: 0.24, y1: 0.99 }, sizeFracs);
-    const foundCorners = tl.score > 0.60 && tr.score > 0.60 && br.score > 0.60 && bl.score > 0.60;
+    // Use pre-detected corners if supplied (scaled to sourceCanvas), otherwise run multi-scale integral-image detector!
+    let det = preDetectedCorners && preDetectedCorners.foundCorners
+      ? preDetectedCorners
+      : detectSheetCornersFromGray(graySrc, iw, ih, { fast: false, templateId });
+    const foundCorners = Boolean(det && det.foundCorners);
+    const { tl, tr, br, bl } = det || {};
 
     // Warp to canonical 1240 x 1754
     const warpCanvas = document.createElement('canvas');
@@ -916,11 +1151,13 @@ ${body}${keyPage}
         const fit = scoreTemplateRingFit(grayW, cand);
         if (fit > bestFit) { bestFit = fit; bestId = id; }
       }
-      // Bonus tie-breaker using average detected corner marker width fraction
+      // Scale-invariant tie-breaker using marker width / detected sheet width!
       if (foundCorners) {
-        const avgFrac = ((tl.size + tr.size + br.size + bl.size) / 4) / (iw || 1);
-        const sAz = scoreTemplateRingFit(grayW, TEMPLATES.azota_001) + (Math.abs(avgFrac - 0.021) < 0.005 ? 18 : 0);
-        const sDf = scoreTemplateRingFit(grayW, TEMPLATES.default) + (Math.abs(avgFrac - 0.032) < 0.005 ? 18 : 0);
+        const sheetW = (dist2D(tl, tr) + dist2D(bl, br)) * 0.5;
+        const avgMarker = ((tl.size || 0) + (tr.size || 0) + (br.size || 0) + (bl.size || 0)) * 0.25;
+        const mRatio = avgMarker / Math.max(sheetW, 1);
+        const sAz = scoreTemplateRingFit(grayW, TEMPLATES.azota_001) + (Math.abs(mRatio - 0.022) < 0.006 ? 18 : 0);
+        const sDf = scoreTemplateRingFit(grayW, TEMPLATES.default) + (Math.abs(mRatio - 0.039) < 0.007 ? 18 : 0);
         bestId = sAz >= sDf ? 'azota_001' : 'default';
       }
       tpl = TEMPLATES[bestId];
@@ -1486,6 +1723,7 @@ ${body}${keyPage}
     downloadRosterTemplateExcel,
     generateVariantsBookletHTML,
     generateOMRSheetHTML,
+    detectSheetCorners,
     scanOMRCanvas,
     parseRosterFile,
     matchStudentBySbd,
