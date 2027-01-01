@@ -797,39 +797,149 @@ ${body}${keyPage}
           if (topM < 0 || botM < 0 || lftM < 0 || rgtM < 0) continue;
 
           const minSide = Math.min(topM, botM, lftM, rgtM);
-          if (minSide < inMean + 24 || minSide < minRing) continue;
+          if (minSide < inMean + 30 || minSide < minRing) continue;
 
-          // Check all 4 inner quadrants are reasonably dark (solid square, NOT hollow circle/text/line!)
+          // Check all 4 inner quadrants are reasonably dark (solid square, NOT hollow ring/text/line!)
           const xm = (x0 + x1) >> 1;
           const q1 = rectMean(sat, stride, x0, y0, xm, ym, w, h);
           const q2 = rectMean(sat, stride, xm, y0, x1, ym, w, h);
           const q3 = rectMean(sat, stride, x0, ym, xm, y1, w, h);
           const q4 = rectMean(sat, stride, xm, ym, x1, y1, w, h);
           const maxQ = Math.max(q1, q2, q3, q4);
-          if (maxQ > inMean + 56 || maxQ > paper * 0.78) continue;
+          if (maxQ > inMean + 42 || maxQ > paper * 0.72) continue;
 
-          // Check 4 outer corners around the square aren't extended dark bars
+          // CIRCLE KILLER: Compare 4 EXTREME CORNER sub-patches vs CENTER sub-patch!
+          // Solid SQUARE (■): all 4 corners are DARK just like the center.
+          // Filled CIRCLE (●): all 4 extreme corners sit on WHITE paper (much brighter than center)!
+          let squareness = 1.0;
+          if (s >= 6) {
+            const cs = Math.max(2, Math.round(s * 0.27));
+            const ccHalf = Math.max(1, Math.round(s * 0.22));
+            const ctrM = rectMean(sat, stride, x - ccHalf, y - ccHalf, x + ccHalf, y + ccHalf, w, h);
+            const c1 = rectMean(sat, stride, x0, y0, x0 + cs, y0 + cs, w, h);
+            const c2 = rectMean(sat, stride, x1 - cs, y0, x1, y0 + cs, w, h);
+            const c3 = rectMean(sat, stride, x0, y1 - cs, x0 + cs, y1, w, h);
+            const c4 = rectMean(sat, stride, x1 - cs, y1 - cs, x1, y1, w, h);
+            const cAvg = (c1 + c2 + c3 + c4) * 0.25;
+            const cMax = Math.max(c1, c2, c3, c4);
+            // Measure how bright the 4 corners are relative to center->background contrast
+            const bgGap = Math.max(30, minSide - ctrM);
+            const cornerExcessAvg = (cAvg - ctrM) / bgGap;
+            const cornerExcessMax = (cMax - ctrM) / bgGap;
+            // On a real square, corners are dark (excess ~ 0.0–0.22). On a filled circle, excess ~ 0.42–0.70!
+            if (cornerExcessAvg > 0.34 || cornerExcessMax > 0.48) continue;
+            squareness = Math.max(0, 1 - cornerExcessAvg * 2.0);
+          }
+
+          // Check outer 4 diagonal corners around the square are also bright white paper (isolated fiducial!)
+          const d1 = rectMean(sat, stride, x0 - pad, y0 - pad, x0 - 1, y0 - 1, w, h);
+          const d2 = rectMean(sat, stride, x1 + 1, y0 - pad, x1 + pad, y0 - 1, w, h);
+          const d3 = rectMean(sat, stride, x0 - pad, y1 + 1, x0 - 1, y1 + pad, w, h);
+          const d4 = rectMean(sat, stride, x1 + 1, y1 + 1, x1 + pad, y1 + pad, w, h);
+          const diagMin = Math.min(d1, d2, d3, d4);
+          if (diagMin >= 0 && diagMin < inMean + 24) continue;
+
           const ringMean = (topM + botM + lftM + rgtM) * 0.25;
           const contrast = (ringMean - inMean) / 255;
-          const uniformity = 1 - Math.min(1, (maxQ - Math.min(q1, q2, q3, q4)) / 90);
+          const uniformity = 1 - Math.min(1, (maxQ - Math.min(q1, q2, q3, q4)) / 80);
           const sideGap = Math.min(1, (minSide - inMean) / 115);
-          const darkBonus = 1 - Math.min(1, inMean / (paper || 200));
-          const score = contrast * 0.45 + sideGap * 0.28 + uniformity * 0.15 + darkBonus * 0.12;
-          raw.push({ x, y, s, score, inMean, ringMean });
+          const score = contrast * 0.36 + sideGap * 0.22 + squareness * 0.30 + uniformity * 0.12;
+          raw.push({ x, y, s, score, squareness, inMean, ringMean });
         }
       }
     }
 
     raw.sort((a, b) => b.score - a.score);
-    const picked = [];
+    const nmsPicked = [];
     for (const c of raw) {
       const nmsR2 = Math.pow(Math.max(12, c.s * 1.6), 2);
-      if (picked.every(p => (c.x - p.x) * (c.x - p.x) + (c.y - p.y) * (c.y - p.y) > nmsR2)) {
-        picked.push(c);
-        if (picked.length >= topK) break;
+      if (nmsPicked.every(p => (c.x - p.x) * (c.x - p.x) + (c.y - p.y) * (c.y - p.y) > nmsR2)) {
+        nmsPicked.push(c);
+        if (nmsPicked.length >= Math.max(10, topK * 2)) break;
       }
     }
-    return picked;
+
+    // TRUE SQUARE VERIFIER (BFS on the tight bounding box of the ENTIRE dark blob!)
+    // Mathematically separates solid squares (fill ~0.90–1.00, 4/4 dark corners)
+    // from filled circles/answer bubbles (fill ~0.75–0.79, 0–1/4 dark corners)!
+    const verified = [];
+    const maxDimAllow = Math.max(18, Math.round(Math.min(w, h) * 0.085));
+    for (const c of nmsPicked) {
+      const shape = verifySquareBlob(gray, w, h, c.x, c.y, c.inMean, c.ringMean, maxDimAllow);
+      if (!shape) continue;
+      verified.push({
+        x: shape.cx,
+        y: shape.cy,
+        s: shape.size,
+        score: c.score * 0.65 + shape.fill * 0.35,
+        squareness: shape.fill,
+        cornerHits: shape.cornerHits,
+        inMean: c.inMean,
+        ringMean: c.ringMean
+      });
+      if (verified.length >= topK) break;
+    }
+    return verified;
+  }
+
+  function verifySquareBlob(gray, w, h, sx, sy, inMean, ringMean, maxDimAllow) {
+    const bx = Math.max(0, Math.min(w - 1, Math.round(sx)));
+    const by = Math.max(0, Math.min(h - 1, Math.round(sy)));
+    const thr = Math.min(168, inMean + (ringMean - inMean) * 0.52);
+    if (gray[by * w + bx] >= thr) return null;
+
+    const seen = new Set();
+    const stack = [bx, by];
+    seen.add(by * w + bx);
+    let mnx = bx, mxx = bx, mny = by, mxy = by;
+    let sumX = 0, sumY = 0, cnt = 0;
+    const maxPixels = maxDimAllow * maxDimAllow + 40;
+
+    while (stack.length) {
+      const y = stack.pop();
+      const x = stack.pop();
+      cnt++;
+      if (cnt > maxPixels) return null; // connected to huge dark bar/desk border!
+      sumX += x; sumY += y;
+      if (x < mnx) mnx = x;
+      if (x > mxx) mxx = x;
+      if (y < mny) mny = y;
+      if (y > mxy) mxy = y;
+      if (mxx - mnx > maxDimAllow || mxy - mny > maxDimAllow) return null;
+
+      if (x + 1 < w && !seen.has(y * w + x + 1) && gray[y * w + x + 1] < thr) { seen.add(y * w + x + 1); stack.push(x + 1, y); }
+      if (x - 1 >= 0 && !seen.has(y * w + x - 1) && gray[y * w + x - 1] < thr) { seen.add(y * w + x - 1); stack.push(x - 1, y); }
+      if (y + 1 < h && !seen.has((y + 1) * w + x) && gray[(y + 1) * w + x] < thr) { seen.add((y + 1) * w + x); stack.push(x, y + 1); }
+      if (y - 1 >= 0 && !seen.has((y - 1) * w + x) && gray[(y - 1) * w + x] < thr) { seen.add((y - 1) * w + x); stack.push(x, y - 1); }
+    }
+
+    const bw = mxx - mnx + 1;
+    const bh = mxy - mny + 1;
+    if (bw < 3 || bh < 3) return null;
+    // Must be roughly square (reject rectangles, dashes, text bars)
+    const sqRatio = Math.min(bw, bh) / Math.max(bw, bh);
+    if (sqRatio < 0.68) return null;
+
+    // Exact rectangular fill factor (circle = 0.75–0.785, square = 0.89–1.00;
+    // small 5–7px tilted squares can lose 1–2 corner px to antialiasing -> 0.79 with >=3/4 dark corners!)
+    const fill = cnt / (bw * bh);
+    const minFill = (bw >= 8 && bh >= 8) ? 0.835 : 0.79;
+    if (fill < minFill) return null;
+
+    // Extreme tight bounding-box corners check (circles have 0–1/4 dark corners!)
+    let cornerHits = 4;
+    if (bw >= 6 && bh >= 6) {
+      const corners = [
+        gray[(mny + 1) * w + (mnx + 1)],
+        gray[(mny + 1) * w + (mxx - 1)],
+        gray[(mxy - 1) * w + (mnx + 1)],
+        gray[(mxy - 1) * w + (mxx - 1)]
+      ];
+      cornerHits = corners.filter(v => v < thr).length;
+      if (cornerHits < 3) return null;
+    }
+
+    return { cx: sumX / cnt, cy: sumY / cnt, size: (bw + bh) * 0.5, fill, cornerHits, bw, bh };
   }
 
   function dist2D(a, b) {
@@ -875,32 +985,33 @@ ${body}${keyPage}
             if (bl.y <= tl.y + h * 0.25 || br.x <= bl.x + w * 0.18) continue;
             if (!isConvexQuad(tl, tr, br, bl)) continue;
             const area = quadArea(tl, tr, br, bl);
-            if (area < frameArea * 0.14) continue;
+            if (area < frameArea * 0.18) continue;
 
             const topW = dist2D(tl, tr), botW = dist2D(bl, br);
             const lftH = dist2D(tl, bl), rgtH = dist2D(tr, br);
             const avgW = (topW + botW) * 0.5;
             const avgH = (lftH + rgtH) * 0.5;
 
-            // Perspective consistency: opposite sides shouldn't differ wildly
+            // Strict perspective consistency: opposite sides must match closely
             const wRatio = Math.min(topW, botW) / Math.max(topW, botW, 1);
             const hRatio = Math.min(lftH, rgtH) / Math.max(lftH, rgtH, 1);
-            if (wRatio < 0.65 || hRatio < 0.65) continue;
+            if (wRatio < 0.72 || hRatio < 0.72) continue;
 
-            // A4 portrait aspect ratio ~ 0.68..0.72 (allow generous tilt 0.48..0.95)
+            // A4 portrait aspect ratio ~ 0.695 (allow comfortable tilt 0.54..0.90)
             const aspect = avgW / Math.max(avgH, 1);
-            if (aspect < 0.46 || aspect > 1.02) continue;
+            if (aspect < 0.54 || aspect > 0.90) continue;
 
-            // Consistent marker sizes across all 4 corners
+            // Consistent marker sizes across all 4 corners (rejects mixing a big square with a small bubble!)
             const sMin = Math.min(tl.s, tr.s, br.s, bl.s);
             const sMax = Math.max(tl.s, tr.s, br.s, bl.s);
             const sCons = sMin / Math.max(sMax, 1);
-            if (sCons < 0.42) continue;
+            if (sCons < 0.52) continue;
 
             const avgScore = (tl.score + tr.score + br.score + bl.score) * 0.25;
+            const avgSq = ((tl.squareness ?? 1) + (tr.squareness ?? 1) + (br.squareness ?? 1) + (bl.squareness ?? 1)) * 0.25;
             const areaBonus = Math.min(1, area / (frameArea * 0.72));
-            const aspectBonus = 1 - Math.min(1, Math.abs(aspect - 0.695) / 0.35);
-            const val = avgScore * 0.42 + areaBonus * 0.26 + aspectBonus * 0.14 + ((wRatio + hRatio) * 0.5) * 0.10 + sCons * 0.08;
+            const aspectBonus = 1 - Math.min(1, Math.abs(aspect - 0.695) / 0.28);
+            const val = avgScore * 0.36 + avgSq * 0.16 + areaBonus * 0.24 + aspectBonus * 0.10 + ((wRatio + hRatio) * 0.5) * 0.08 + sCons * 0.06;
             if (val > bestVal) {
               bestVal = val;
               best = { tl, tr, br, bl, quadScore: val, aspect, areaRatio: area / frameArea };
