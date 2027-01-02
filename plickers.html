@@ -134,8 +134,8 @@
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <button id="loadRosterBtn" class="btn btn-sm">👥 Nạp DS học sinh (.xlsx)</button>
           <input id="loadRosterInput" type="file" accept=".xlsx,.xls,.csv" class="hidden">
-          <button id="loadExamBtn" class="btn btn-sm btn-amber">📂 Nạp đề câu hỏi (.json)</button>
-          <input id="loadExamInput" type="file" accept=".json,application/json" class="hidden">
+          <button id="loadExamBtn" class="btn btn-sm btn-amber">📂 Nạp đề (.json / .docx)</button>
+          <input id="loadExamInput" type="file" accept=".json,.docx,application/json,application/vnd.openxmlformats-officedocument.wordprocessingml.document" class="hidden">
         </div>
         <div id="rosterStatus" style="font-size:12.5px;color:var(--ink-muted)">Chưa nạp DS lớp (vẫn quét được theo số thẻ #1–#60)</div>
       </div>
@@ -220,7 +220,8 @@
               <button id="revealBtn" class="btn btn-xs">👁 Hiện đáp án</button>
             </div>
           </div>
-          <div id="qText" class="pk-qtitle" style="color:var(--ink-muted)">Chế độ hỏi nhanh (không cần nạp đề) — hoặc bấm <strong>Nạp đề câu hỏi (.json)</strong> ở trên để chiếu câu hỏi.</div>
+          <div id="qText" class="pk-qtitle" style="color:var(--ink-muted)">Chế độ hỏi nhanh (không cần nạp đề) — hoặc bấm <strong>Nạp đề (.json / .docx)</strong> ở trên để chiếu câu hỏi.</div>
+          <div id="qImgs" style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:6px 0"></div>
           <div id="qOpts" class="pk-opts hidden"></div>
         </div>
       </div>
@@ -311,9 +312,11 @@
 
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="assets/library-store.js?v=19"></script>
+<script src="assets/parsers.js?v=14"></script>
 <script src="assets/plickers-engine.js?v=2"></script>
 <script src="assets/plickers-sync.js?v=1"></script>
 <script>
@@ -332,8 +335,10 @@
 
   function saveSessionLocal() {
     try {
+      // Strip embedded image data URLs when persisting to localStorage to avoid quota overflow on large DOCX files
+      const lightQs = examQuestions.map(q => ({ text: q.text, options: q.options, correctAnswer: q.correctAnswer }));
       localStorage.setItem(SESSION_KEY, JSON.stringify({
-        sessionTitle, roster, examQuestions, qIndex, currentCorrect, currentResponses, sessionLog
+        sessionTitle, roster, examQuestions: lightQs, qIndex, currentCorrect, currentResponses, sessionLog
       }));
     } catch {}
   }
@@ -423,15 +428,24 @@
     }
   });
 
-  // Load Exam JSON (optional MCQ questions)
+  // Load Exam JSON OR Word (.docx) directly — NO conversion needed!
   document.getElementById('loadExamBtn').addEventListener('click', () => document.getElementById('loadExamInput').click());
   document.getElementById('loadExamInput').addEventListener('change', async (e) => {
     const f = e.target.files?.[0]; e.target.value = '';
     if (!f) return;
     try {
-      const data = JSON.parse(await f.text());
+      let data;
+      let extraNote = '';
+      if (/\.docx$/i.test(f.name)) {
+        if (!window.ExamParsers || !ExamParsers.parseDocxFile) throw new Error('Chưa tải được bộ đọc Word (parsers.js).');
+        const res = await ExamParsers.parseDocxFile(f);
+        data = res.exam;
+        if (res.mathTypeCount) extraNote = ` (lưu ý: ${res.mathTypeCount} công thức MathType OLE cũ nên chuyển sang Equation/LaTeX để chiếu đẹp hơn)`;
+      } else {
+        data = JSON.parse(await f.text());
+      }
       const qs = (data.questions || []).filter(q => q.type === 'mcq');
-      if (!qs.length) throw new Error('Không tìm thấy câu hỏi trắc nghiệm (mcq) trong file JSON này.');
+      if (!qs.length) throw new Error('Không tìm thấy câu hỏi trắc nghiệm (Phần I / mcq) trong file này.');
       examQuestions = qs.map(q => {
         const opts = q.options || ['', '', '', ''];
         const corrStr = String(q.correctAnswer || '').trim().toLowerCase();
@@ -439,15 +453,18 @@
         const idx = opts.findIndex(o => String(o || '').trim().toLowerCase() === corrStr);
         if (idx >= 0) letter = LETTERS[idx];
         else if (/^[a-d]$/.test(corrStr)) letter = corrStr.toUpperCase();
-        return { text: q.text || '', options: opts, correctAnswer: letter };
+        return { text: q.text || '', options: opts, correctAnswer: letter, images: q.images || [] };
       });
-      sessionTitle = data.title || data.quizTitle || f.name.replace(/\.json$/i, '');
+      sessionTitle = data.title || data.quizTitle || f.name.replace(/\.(json|docx)$/i, '');
       qIndex = 0;
       loadQuestionAt(0);
+      saveSessionLocal();
       broadcastHostState();
-      ExamStore.toast(`✓ Đã nạp ${examQuestions.length} câu hỏi từ "${f.name}"!`, 'success');
+      const missingKey = examQuestions.filter(q => !q.correctAnswer).length;
+      const missTxt = missingKey ? ` • ${missingKey} câu chưa có đáp án` : '';
+      ExamStore.toast(`✓ Đã nạp ${examQuestions.length} câu hỏi từ "${f.name}"${missTxt}!${extraNote}`, missingKey ? 'amber' : 'success', 4500);
     } catch (err) {
-      ExamStore.toast('Lỗi nạp đề: ' + err.message, 'danger', 4000);
+      ExamStore.toast('Lỗi nạp đề: ' + err.message, 'danger', 4500);
     }
   });
 
@@ -469,6 +486,7 @@
     document.getElementById('projRevealBtn').textContent = '👁 Hiện đáp án';
     const hdr = document.getElementById('qHeader');
     const txt = document.getElementById('qText');
+    const imgsEl = document.getElementById('qImgs');
     const optsEl = document.getElementById('qOpts');
 
     if (examQuestions.length && examQuestions[qIndex]) {
@@ -478,6 +496,11 @@
       document.getElementById('projQLabel').textContent = lbl;
       txt.textContent = q.text;
       txt.style.color = 'var(--ink)';
+      if (q.images && q.images.length) {
+        imgsEl.innerHTML = q.images.map(im => `<img src="${ExamStore.escapeHtml(im.src)}" style="max-width:95%;max-height:220px;border-radius:8px;border:1px solid var(--border);background:#fff">`).join('');
+      } else {
+        imgsEl.innerHTML = '';
+      }
       optsEl.classList.remove('hidden');
       optsEl.innerHTML = q.options.map((o, oi) => `<div class="pk-opt" data-opt="${LETTERS[oi]}"><strong>${LETTERS[oi]}.</strong> ${ExamStore.escapeHtml(o)}</div>`).join('');
       currentCorrect = q.correctAnswer || '';
@@ -489,6 +512,7 @@
       document.getElementById('projQLabel').textContent = lbl;
       txt.innerHTML = 'Chế độ hỏi nhanh — chọn đáp án đúng (tùy chọn) rồi quét cả lớp.';
       txt.style.color = 'var(--ink-muted)';
+      imgsEl.innerHTML = '';
       optsEl.classList.add('hidden');
       currentCorrect = '';
     }
@@ -511,8 +535,9 @@
   }
 
   function syncKeyButtons() {
+    // STRICTLY hide the correct answer highlight across ALL modes until teacher clicks "Hiện đáp án"!
     document.querySelectorAll('.pk-key-btn').forEach(b => {
-      b.classList.toggle('active', b.dataset.ans === currentCorrect && (revealAnswer || syncRole !== 'host'));
+      b.classList.toggle('active', revealAnswer && b.dataset.ans === currentCorrect);
     });
     document.querySelectorAll('.pk-opt').forEach(el => {
       el.classList.toggle('correct', revealAnswer && el.dataset.opt === currentCorrect);
@@ -525,6 +550,9 @@
       syncKeyButtons();
       renderPoll();
       if (syncRole === 'host') broadcastHostState();
+      if (currentCorrect && !revealAnswer) {
+        ExamStore.toast('✓ Đã ghi nhận đáp án đúng (đang ẩn khỏi màn chiếu).', 'success', 2000);
+      }
     });
   });
 
