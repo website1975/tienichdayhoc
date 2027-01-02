@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bộ Tiện Ích Giáo Viên GDPT 2018 — Chấm OMR • Plickers • Trộn Đề Word</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/styles.css">
+<style>
+  body { background: var(--bg); min-height: 100vh; display: flex; flex-direction: column; }
+  .hub-wrap { max-width: 1040px; width: 100%; margin: 0 auto; padding: 34px 18px 48px; flex: 1; }
+  .hub-hero { text-align: center; margin-bottom: 30px; }
+  .hub-hero-badge { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--primary-soft); color: var(--primary); border: 1px solid color-mix(in srgb, var(--primary) 22%, transparent); margin-bottom: 12px; }
+  .hub-hero h1 { margin: 0 0 10px; font-size: clamp(24px, 4vw, 36px); letter-spacing: -0.02em; line-height: 1.2; }
+  .hub-hero p { margin: 0 auto; max-width: 640px; color: var(--ink-muted); font-size: 15px; line-height: 1.55; }
+
+  .hub-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; margin-bottom: 28px; }
+  .hub-card { display: flex; flex-direction: column; background: var(--bg-elev); border: 1px solid var(--border); border-radius: 18px; padding: 22px; box-shadow: var(--shadow-sm); text-decoration: none; color: inherit; transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease; }
+  .hub-card:hover { transform: translateY(-3px); box-shadow: 0 12px 28px rgba(15, 23, 42, .08); border-color: var(--primary); }
+  .hub-icon { width: 52px; height: 52px; border-radius: 14px; display: flex; align-items: center; justify-content: center; font-size: 26px; margin-bottom: 14px; }
+  .hub-icon.omr { background: color-mix(in srgb, #2563eb 13%, var(--bg-elev)); }
+  .hub-icon.plk { background: color-mix(in srgb, #157a50 14%, var(--bg-elev)); }
+  .hub-icon.wrd { background: color-mix(in srgb, #d97706 14%, var(--bg-elev)); }
+  .hub-card h2 { margin: 0 0 8px; font-size: 18.5px; }
+  .hub-card p { margin: 0 0 14px; font-size: 13.5px; color: var(--ink-muted); line-height: 1.55; flex: 1; }
+  .hub-features { margin: 0 0 18px; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 12.8px; color: var(--ink); }
+  .hub-features li { display: flex; gap: 7px; align-items: flex-start; }
+  .hub-features li::before { content: "✓"; color: #157a50; font-weight: 700; }
+  .hub-cta { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: 100%; padding: 11px 14px; border-radius: 11px; font-weight: 700; font-size: 14px; }
+
+  .hub-note { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; display: flex; gap: 14px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; font-size: 13px; color: var(--ink-muted); }
+  .hub-footer { text-align: center; padding: 18px; font-size: 12.5px; color: var(--ink-subtle); border-top: 1px solid var(--border); }
+  .hub-footer a { color: var(--primary); text-decoration: none; font-weight: 600; margin: 0 8px; }
+</style>
+</head>
+<body>
+
+<header class="topbar" style="padding:10px 18px">
+  <div class="brand">
+    <div class="brand-mark" style="width:34px;height:34px;font-size:15px">E</div>
+    <div class="brand-text">
+      <span class="brand-title" style="font-size:15px">Tiện Ích Giáo Viên GDPT 2018</span>
+      <span class="brand-sub">Chạy trực tiếp trên trình duyệt • Không lưu server</span>
+    </div>
+  </div>
+  <div class="topbar-actions" style="display:flex;gap:6px;align-items:center">
+    <a href="index.html" class="btn btn-xs">📚 Sách đề</a>
+    <a href="admin.html" class="btn btn-xs">⚙ Admin</a>
+    <button id="themeBtn" class="btn btn-xs" title="Đổi giao diện Sáng/Tối">🌓</button>
+  </div>
+</header>
+
+<main class="hub-wrap">
+  <section class="hub-hero">
+    <div class="hub-hero-badge">🔒 Xử lý 100% tại máy bạn — Bảo mật & Miễn phí</div>
+    <h1>Trọn bộ công cụ kiểm tra &amp; chấm thi nhanh</h1>
+    <p>Không cần cài phần mềm, không cần đăng ký tài khoản. Mở trực tiếp trên điện thoại hoặc máy tính để trộn đề Word, chấm phiếu OMR và quét thẻ Plickers ngay tại lớp.</p>
+  </section>
+
+  <section class="hub-grid">
+    <!-- 1. OMR Quick Grader -->
+    <a class="hub-card" href="cham-nhanh.html">
+      <div class="hub-icon omr">📷</div>
+      <h2>Chấm phiếu OMR bằng điện thoại</h2>
+      <p>Chụp hoặc ngắm trực tiếp phiếu trả lời GDPT 2018 để chấm tự động trong tích tắc, hỗ trợ nhiều mẫu phiếu.</p>
+      <ul class="hub-features">
+        <li>Tự động bắt 4 ô vuông đen ở 4 góc phiếu</li>
+        <li>Nhận diện phiếu chuẩn app &amp; <code>001-A4-8SBD-4MD</code></li>
+        <li>Có sẵn file mẫu Excel Đáp án &amp; Danh sách HS</li>
+        <li>Xuất bảng điểm Excel &amp; thống kê P, D (Kelley 27%)</li>
+      </ul>
+      <span class="btn btn-primary hub-cta">Mở Chấm nhanh OMR →</span>
+    </a>
+
+    <!-- 2. Plickers Classroom Cards -->
+    <a class="hub-card" href="plickers.html">
+      <div class="hub-icon plk">🃏</div>
+      <h2>Plickers Lớp Học</h2>
+      <p>Quét đồng thời nhiều thẻ trắc nghiệm trên lớp, đồng bộ thời gian thực giữa Laptop chiếu TV và điện thoại.</p>
+      <ul class="hub-features">
+        <li>Bộ 60 thẻ in A4 độc nhất, tự sửa sai 1 bit</li>
+        <li>Nạp thẳng đề <code>.docx</code> hoặc <code>.json</code> (hiển thị KaTeX)</li>
+        <li>Chiếu màn hình lớn + quét mã QR điều khiển từ ĐT</li>
+        <li>Xuất Excel 3 sheet: Điểm (m/n/%), Thống kê câu, Top 3 sai</li>
+      </ul>
+      <span class="btn btn-success hub-cta">Mở Plickers Lớp Học →</span>
+    </a>
+
+    <!-- 3. Direct DOCX Shuffler -->
+    <a class="hub-card" href="tron-de-word.html">
+      <div class="hub-icon wrd">🔀</div>
+      <h2>Trộn 4 mã đề từ file Word</h2>
+      <p>Xáo trộn trực tiếp file Word (<code>.docx</code>) hoàn chỉnh của giáo viên mà không làm hỏng công thức hay bố cục.</p>
+      <ul class="hub-features">
+        <li>Giữ nguyên MathType, Equation, ảnh &amp; bảng biểu</li>
+        <li>Tự nhận đáp án gạch chân / tô đỏ &amp; <code>Đáp số :</code></li>
+        <li>Gom nhóm câu chung lời dẫn ở Phần III</li>
+        <li>Xuất file Word gộp / 4 file riêng ZIP &amp; Đáp án Excel/JSON</li>
+      </ul>
+      <span class="btn btn-amber hub-cta">Mở Trộn đề Word →</span>
+    </a>
+  </section>
+
+  <section class="hub-note">
+    <div>
+      <strong style="color:var(--ink)">💡 Mẹo dùng trên điện thoại:</strong>
+      Mở trang này bằng <strong>Safari (iPhone)</strong> hoặc <strong>Chrome (Android)</strong> trên link HTTPS (GitHub Pages), chọn <em>Chia sẻ → Thêm vào màn hình chính</em> để mở nhanh như ứng dụng riêng!
+    </div>
+    <div>
+      <strong style="color:var(--ink)">🔒 Quyền riêng tư:</strong>
+      Mọi file Word, Excel, ảnh chụp phiếu và tên học sinh chỉ được xử lý trong bộ nhớ trình duyệt của chính bạn.
+    </div>
+  </section>
+</main>
+
+<footer class="hub-footer">
+  Bộ Tiện Ích Giáo Viên GDPT 2018 •
+  <a href="cham-nhanh.html">Chấm OMR</a>
+  <a href="plickers.html">Plickers</a>
+  <a href="tron-de-word.html">Trộn Word</a>
+</footer>
+
+<script src="assets/library-store.js?v=19"></script>
+<script>
+  if (window.ExamStore) {
+    ExamStore.applyTheme();
+    document.getElementById('themeBtn').addEventListener('click', () => ExamStore.toggleTheme());
+  }
+</script>
+</body>
+</html>
