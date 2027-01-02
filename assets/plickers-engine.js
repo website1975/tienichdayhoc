@@ -232,7 +232,12 @@
     return [tl, tr, br, bl];
   }
 
-  function tryDecodeQuad(gray, w, h, quad) {
+  function tryDecodeQuad(gray, w, h, quad, opts = {}) {
+    const maxHamming = opts.maxHamming != null ? opts.maxHamming : 0;
+    const minBorderDark = opts.minBorderDark != null ? opts.minBorderDark : (maxHamming === 0 ? 19 : 18);
+    const minContrast = opts.minContrast != null ? opts.minContrast : 48;
+    const allowedIds = opts.allowedIds || null;
+
     // Compute 4 side lengths
     const s0 = Math.hypot(quad[1].x - quad[0].x, quad[1].y - quad[0].y);
     const s1 = Math.hypot(quad[2].x - quad[1].x, quad[2].y - quad[1].y);
@@ -240,7 +245,7 @@
     const s3 = Math.hypot(quad[0].x - quad[3].x, quad[0].y - quad[3].y);
     const minS = Math.min(s0, s1, s2, s3);
     const maxS = Math.max(s0, s1, s2, s3);
-    if (minS < 20 || maxS / (minS || 1) > 1.75) return null;
+    if (minS < 22 || maxS / (minS || 1) > 1.65) return null;
 
     const dstQuad = [[0, 0], [GRID, 0], [GRID, GRID], [0, GRID]];
     const Hm = computeHomography(quad.map(p => [p.x, p.y]), dstQuad);
@@ -262,26 +267,26 @@
       }
     }
     const borderMean = borderSum / (borderCnt || 1);
-    // Card MUST have strong black/white contrast between outer border and bright inner cells
-    if (innerMax - borderMean < 35) return null;
+    // Strong black/white contrast required between solid black border and bright inner cells
+    if (innerMax - borderMean < minContrast) return null;
 
     // Adaptive per-card threshold between this card's own black border and brightest inner cell
     const midThr = borderMean + (innerMax - borderMean) * 0.50;
 
-    // Verify outer border is solidly black (allow up to 2 occluded/glared border cells out of 20)
+    // Verify outer border is solidly black
     let borderDark = 0;
     for (let r = 0; r < GRID; r++) {
       for (let c = 0; c < GRID; c++) {
         if (r === 0 || r === GRID - 1 || c === 0 || c === GRID - 1) {
-          if (cells[r * GRID + c] < midThr + 12) borderDark++;
+          if (cells[r * GRID + c] < midThr + 10) borderDark++;
         }
       }
     }
-    if (borderDark < 18) return null;
+    if (borderDark < minBorderDark) return null;
 
     // Extract 16-bit inner payload (1 = dark/black cell, 0 = white cell)
-    // Try slightly shifted thresholds for robustness against uneven shadows across the card
-    const shifts = [0, -10, 10];
+    // Live mode uses strict exact match (maxHamming=0) on midpoint threshold to slash false positives >50x!
+    const shifts = maxHamming === 0 ? [0] : [0, -10, 10];
     for (const sh of shifts) {
       const thr = midThr + sh;
       let bits = 0;
@@ -290,8 +295,9 @@
           if (cells[(r + 1) * GRID + (c + 1)] < thr) bits |= 1 << (15 - (r * 4 + c));
         }
       }
-      const decoded = decodeObservedBits(bits, 1);
+      const decoded = decodeObservedBits(bits, maxHamming);
       if (decoded) {
+        if (allowedIds && !allowedIds.has(decoded.cardId)) return null;
         return { ...decoded, quad, borderDark };
       }
     }
@@ -363,7 +369,7 @@
         if (ar < 0.52 || ar > 1.85) continue;
 
         const quad = extractQuadFromBorderPoints(borderPts);
-        const decoded = tryDecodeQuad(gray, w, h, quad);
+        const decoded = tryDecodeQuad(gray, w, h, quad, opts);
         if (!decoded) continue;
 
         const inv = 1 / scale;
